@@ -69,7 +69,6 @@ $hasDiscount = $product['old'] !== null;
       <a class="brand" href="index.php?page=home" aria-label="HHDM Fashion trang chủ">HHDM<span>FASHION</span></a>
       <div class="account-actions">
         <a href="index.php?page=home"><span class="action-icon">←</span><span>Về trang chủ</span></a>
-        <?php if ($user): ?><a href="index.php?page=my_orders"><span>Đơn hàng</span></a><?php endif; ?>
         <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
       </div>
     </div>
