@@ -433,6 +433,24 @@ class OrderModel extends BaseModel
         return $this->attachOrderDetails($orders);
     }
 
+    public function getOrderForUser(int $orderId, int $userId): ?array
+    {
+        if ($orderId < 1 || $userId < 1) return null;
+        $this->issueLateDeliveryVouchers();
+        $statement = $this->pdo->prepare(
+            'SELECT o.order_id, o.order_date, o.total_amount, o.status, o.payment_method, o.shipping_address, o.recipient_name, o.recipient_phone,
+                    o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
+                    o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
+                    o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    op.status AS payment_status, op.paid_at
+             FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
+             WHERE o.order_id = :order_id AND o.user_id = :user_id'
+        );
+        $statement->execute(['order_id' => $orderId, 'user_id' => $userId]);
+        $orders = $this->attachOrderDetails($statement->fetchAll());
+        return $orders[0] ?? null;
+    }
+
     public function getAdminOrders(bool $includeArchived = false): array
     {
         $this->issueLateDeliveryVouchers();
@@ -488,7 +506,7 @@ class OrderModel extends BaseModel
         $orderIds = array_map('intval', array_column($orders, 'order_id'));
         $idList = implode(',', $orderIds);
         $items = $this->pdo->query(
-            'SELECT oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, pv.size, p.product_name
+            'SELECT oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, pv.size, p.product_name, p.image_url
              FROM order_items oi INNER JOIN products p ON p.product_id = oi.product_id
              INNER JOIN product_variants pv ON pv.variant_id = oi.variant_id
              WHERE oi.order_id IN (' . $idList . ') ORDER BY oi.order_id, oi.order_item_id'

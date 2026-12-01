@@ -148,13 +148,29 @@ class HomeController
             header('Location: index.php?page=login');
             exit;
         }
-        if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         $orders = (new OrderModel())->getOrdersForUser($userId);
-        $csrfToken = (string) $_SESSION['csrf_token'];
         $flash = $_SESSION['client_order_flash'] ?? null;
         unset($_SESSION['client_order_flash']);
         $escape = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
         require PATH_VIEW_CLIENT . 'my-orders.php';
+    }
+
+    public function myOrderDetail(): void
+    {
+        $userId = (int) ($_SESSION['user']['user_id'] ?? 0);
+        if ($userId < 1) {
+            header('Location: index.php?page=login');
+            exit;
+        }
+        if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        $orderId = filter_var($_GET['order_id'] ?? null, FILTER_VALIDATE_INT);
+        $order = $orderId ? (new OrderModel())->getOrderForUser((int) $orderId, $userId) : null;
+        if (!$order) http_response_code(404);
+        $csrfToken = (string) $_SESSION['csrf_token'];
+        $flash = $_SESSION['client_order_flash'] ?? null;
+        unset($_SESSION['client_order_flash']);
+        $escape = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        require PATH_VIEW_CLIENT . 'my-order-detail.php';
     }
 
     public function requestOrderCancellation(): void
@@ -171,8 +187,9 @@ class HomeController
             exit('Yêu cầu không hợp lệ hoặc phiên làm việc đã hết hạn.');
         }
         try {
+            $orderId = (int) ($_POST['order_id'] ?? 0);
             $requested = (new OrderModel())->requestCancellationByUser(
-                (int) ($_POST['order_id'] ?? 0),
+                $orderId,
                 $userId,
                 (string) ($_POST['reason'] ?? '')
             );
@@ -182,7 +199,7 @@ class HomeController
         } catch (InvalidArgumentException $exception) {
             $_SESSION['client_order_flash'] = $exception->getMessage();
         }
-        header('Location: index.php?page=my_orders');
+        header('Location: index.php?page=my_order_detail&order_id=' . (int) ($_POST['order_id'] ?? 0));
         exit;
     }
 
@@ -200,8 +217,9 @@ class HomeController
             exit('Yêu cầu không hợp lệ hoặc phiên làm việc đã hết hạn.');
         }
         try {
+            $orderId = (int) ($_POST['order_id'] ?? 0);
             $updated = (new OrderModel())->updateDeliveryDetailsByUser(
-                (int) ($_POST['order_id'] ?? 0),
+                $orderId,
                 $userId,
                 [
                     'recipient' => $_POST['recipient'] ?? '',
@@ -215,7 +233,7 @@ class HomeController
         } catch (InvalidArgumentException $exception) {
             $_SESSION['client_order_flash'] = $exception->getMessage();
         }
-        header('Location: index.php?page=my_orders');
+        header('Location: index.php?page=my_order_detail&order_id=' . (int) ($_POST['order_id'] ?? 0));
         exit;
     }
 
