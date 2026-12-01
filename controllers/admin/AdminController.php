@@ -4,16 +4,19 @@ require_once PATH_MODEL . 'UserModel.php';
 require_once PATH_MODEL . 'ProductModel.php';
 require_once PATH_MODEL . 'OrderModel.php';
 require_once PATH_MODEL . 'PaymentModel.php';
+require_once PATH_MODEL . 'CouponModel.php';
 
 class AdminController
 {
     private UserModel $users;
     private ProductModel $products;
+    private CouponModel $coupons;
 
     public function __construct()
     {
         $this->users = new UserModel();
         $this->products = new ProductModel();
+        $this->coupons = new CouponModel();
     }
 
     public function handle(): void
@@ -38,6 +41,22 @@ class AdminController
             if ($page === 'admin-orders') {
                 $this->handleOrderAction();
             }
+            if (in_array($page, ['admin-coupons', 'admin-coupon-create', 'admin-coupon-edit'], true)) {
+                $this->handleCouponAction();
+            }
+        }
+
+        if ($page === 'admin-coupons') {
+            $this->showCoupons();
+            return;
+        }
+        if ($page === 'admin-coupon-create') {
+            $this->showCouponCreate();
+            return;
+        }
+        if ($page === 'admin-coupon-edit') {
+            $this->showCouponEdit();
+            return;
         }
 
         if ($page === 'admin-comment-show') {
@@ -1039,6 +1058,258 @@ class AdminController
             exit;
         }
         header('Location: index.php?page=admin-product-create');
+        exit;
+    }
+
+    private function showCoupons(): void
+    {
+        $couponList = $this->coupons->getAdminCoupons();
+        $currentPage = 'coupons';
+        $flash = $this->takeFlash();
+        $csrfToken = $this->csrfToken();
+        $contentView = PATH_VIEW_ADMIN . 'coupon/index.php';
+        require PATH_VIEW_MAIN_ADMIN;
+    }
+
+    private function showCouponCreate(): void
+    {
+        $this->renderCouponForm(null);
+    }
+
+    private function showCouponEdit(): void
+    {
+        $couponId = (int) ($_GET['id'] ?? 0);
+        $couponToEdit = $couponId > 0 ? $this->coupons->findAdminCoupon($couponId) : null;
+        if ($couponId < 1 || !$couponToEdit) {
+            $_SESSION['admin_flash'] = 'Không tìm thấy mã giảm giá cần chỉnh sửa.';
+            $this->redirectToCoupons();
+        }
+        $this->renderCouponForm($couponToEdit);
+    }
+
+    private function renderCouponForm(?array $couponToEdit): void
+    {
+        $formatDatetimeLocal = static function (?string $value): string {
+            if ($value === null || trim($value) === '') {
+                return '';
+            }
+            $ts = strtotime($value);
+            return $ts !== false ? date('Y-m-d\TH:i', $ts) : '';
+        };
+
+        $couponForm = $_SESSION['coupon_form'] ?? ($couponToEdit ? [
+            'coupon_id' => (int) $couponToEdit['coupon_id'],
+            'code' => $couponToEdit['code'],
+            'description' => (string) ($couponToEdit['description'] ?? ''),
+            'discount_type' => $couponToEdit['discount_type'],
+            'discount_value' => (string) ((float) $couponToEdit['discount_value']),
+            'max_discount' => $couponToEdit['max_discount'] !== null ? (string) ((float) $couponToEdit['max_discount']) : '',
+            'min_order_amount' => (string) ((float) $couponToEdit['min_order_amount']),
+            'usage_limit' => $couponToEdit['usage_limit'] !== null ? (string) ((int) $couponToEdit['usage_limit']) : '',
+            'per_user_limit' => (string) ((int) $couponToEdit['per_user_limit']),
+            'starts_at' => $formatDatetimeLocal($couponToEdit['starts_at']),
+            'expires_at' => $formatDatetimeLocal($couponToEdit['expires_at']),
+            'status' => $couponToEdit['status'],
+        ] : [
+            'coupon_id' => 0,
+            'code' => '',
+            'description' => '',
+            'discount_type' => 'percent',
+            'discount_value' => '',
+            'max_discount' => '',
+            'min_order_amount' => '0',
+            'usage_limit' => '',
+            'per_user_limit' => '1',
+            'starts_at' => '',
+            'expires_at' => '',
+            'status' => 'active',
+        ]);
+        unset($_SESSION['coupon_form']);
+        $couponForm['coupon_id'] = (int) ($couponForm['coupon_id'] ?? ($couponToEdit['coupon_id'] ?? 0));
+        $couponErrors = $_SESSION['coupon_errors'] ?? [];
+        unset($_SESSION['coupon_errors']);
+        $currentPage = 'coupons';
+        $flash = $this->takeFlash();
+        $csrfToken = $this->csrfToken();
+        $contentView = PATH_VIEW_ADMIN . 'coupon/form.php';
+        require PATH_VIEW_MAIN_ADMIN;
+    }
+
+    private function handleCouponAction(): void
+    {
+        if (!$this->validCsrfToken()) {
+            $_SESSION['admin_flash'] = 'Phiên làm việc đã hết hạn. Vui lòng thử lại.';
+            $this->redirectToCoupons();
+        }
+        $action = (string) ($_POST['action'] ?? '');
+        if ($action === 'save_coupon') {
+            $this->saveCoupon();
+        } elseif ($action === 'toggle_coupon') {
+            $this->toggleCoupon();
+        } elseif ($action === 'delete_coupon') {
+            $this->deleteCoupon();
+        } else {
+            http_response_code(400);
+            exit('Thao tác mã giảm giá không hợp lệ.');
+        }
+    }
+
+    private function saveCoupon(): void
+    {
+        $couponId = (int) ($_POST['coupon_id'] ?? 0);
+        $existing = $couponId > 0 ? $this->coupons->findAdminCoupon($couponId) : null;
+        $form = [
+            'code' => strtoupper(trim((string) ($_POST['code'] ?? ''))),
+            'description' => trim((string) ($_POST['description'] ?? '')),
+            'discount_type' => (string) ($_POST['discount_type'] ?? 'percent'),
+            'discount_value' => trim((string) ($_POST['discount_value'] ?? '')),
+            'max_discount' => trim((string) ($_POST['max_discount'] ?? '')),
+            'min_order_amount' => trim((string) ($_POST['min_order_amount'] ?? '0')),
+            'usage_limit' => trim((string) ($_POST['usage_limit'] ?? '')),
+            'per_user_limit' => trim((string) ($_POST['per_user_limit'] ?? '1')),
+            'starts_at' => trim((string) ($_POST['starts_at'] ?? '')),
+            'expires_at' => trim((string) ($_POST['expires_at'] ?? '')),
+            'status' => (string) ($_POST['status'] ?? 'active'),
+        ];
+        $errors = [];
+
+        if ($couponId > 0 && !$existing) {
+            $errors[] = 'Không tìm thấy mã giảm giá cần chỉnh sửa.';
+        }
+        if (!preg_match('/^[A-Z0-9_-]{3,40}$/', $form['code'])) {
+            $errors[] = 'Mã giảm giá chỉ gồm chữ hoa, số, dấu gạch ngang hoặc gạch dưới (3–40 ký tự).';
+        } elseif ($this->coupons->codeExists($form['code'], $couponId)) {
+            $errors[] = 'Mã giảm giá này đã tồn tại.';
+        }
+        if (mb_strlen($form['description']) > 255) {
+            $errors[] = 'Mô tả tối đa 255 ký tự.';
+        }
+        if (!in_array($form['discount_type'], ['percent', 'fixed'], true)) {
+            $errors[] = 'Loại giảm giá không hợp lệ.';
+        }
+        $discountValue = is_numeric($form['discount_value']) ? (float) $form['discount_value'] : -1;
+        if ($form['discount_type'] === 'percent') {
+            if ($discountValue < 1 || $discountValue > 100) {
+                $errors[] = 'Mức giảm theo % phải nằm trong khoảng 1 đến 100.';
+            }
+        } elseif ($discountValue < 1000 || $discountValue > 100000000) {
+            $errors[] = 'Số tiền giảm cố định phải từ 1.000₫ trở lên.';
+        }
+
+        $maxDiscount = null;
+        if ($form['discount_type'] === 'percent' && $form['max_discount'] !== '') {
+            if (!is_numeric($form['max_discount']) || (float) $form['max_discount'] < 1000) {
+                $errors[] = 'Giảm tối đa (nếu nhập) phải từ 1.000₫ trở lên.';
+            } else {
+                $maxDiscount = round((float) $form['max_discount'], 2);
+            }
+        }
+
+        $minOrderAmount = $form['min_order_amount'] === '' ? 0.0 : (is_numeric($form['min_order_amount']) ? (float) $form['min_order_amount'] : -1);
+        if ($minOrderAmount < 0) {
+            $errors[] = 'Giá trị đơn hàng tối thiểu phải >= 0.';
+        }
+
+        $usageLimit = null;
+        if ($form['usage_limit'] !== '') {
+            $parsedLimit = filter_var($form['usage_limit'], FILTER_VALIDATE_INT);
+            if ($parsedLimit === false || $parsedLimit < 1) {
+                $errors[] = 'Tổng lượt sử dụng tối đa phải là số nguyên >= 1 (hoặc để trống nếu không giới hạn).';
+            } elseif ($existing && $parsedLimit < (int) $existing['used_count']) {
+                $errors[] = 'Tổng lượt sử dụng không được nhỏ hơn số lượt đã dùng (' . (int) $existing['used_count'] . ').';
+            } else {
+                $usageLimit = $parsedLimit;
+            }
+        }
+
+        $perUserLimit = filter_var($form['per_user_limit'], FILTER_VALIDATE_INT);
+        if ($perUserLimit === false || $perUserLimit < 1) {
+            $errors[] = 'Số lượt tối đa mỗi khách hàng phải là số nguyên >= 1.';
+        }
+
+        $parseDatetime = static function (string $value): ?string {
+            if ($value === '') {
+                return null;
+            }
+            $dt = DateTime::createFromFormat('Y-m-d\TH:i', $value) ?: DateTime::createFromFormat('Y-m-d H:i:s', $value);
+            return $dt ? $dt->format('Y-m-d H:i:s') : '';
+        };
+        $startsAt = $parseDatetime($form['starts_at']);
+        $expiresAt = $parseDatetime($form['expires_at']);
+        if ($startsAt === '') {
+            $errors[] = 'Thời gian bắt đầu không hợp lệ.';
+        }
+        if ($expiresAt === '') {
+            $errors[] = 'Thời gian hết hạn không hợp lệ.';
+        }
+        if ($startsAt && $expiresAt && strtotime($expiresAt) < strtotime($startsAt)) {
+            $errors[] = 'Thời gian hết hạn phải sau thời gian bắt đầu.';
+        }
+        if (!in_array($form['status'], ['active', 'inactive'], true)) {
+            $errors[] = 'Trạng thái mã giảm giá không hợp lệ.';
+        }
+
+        if ($errors) {
+            $_SESSION['coupon_errors'] = $errors;
+            $_SESSION['coupon_form'] = $form + ['coupon_id' => $couponId];
+            $this->redirectToCouponForm($couponId);
+        }
+
+        $this->coupons->saveAdminCoupon([
+            'code' => $form['code'],
+            'description' => $form['description'] !== '' ? $form['description'] : null,
+            'discount_type' => $form['discount_type'],
+            'discount_value' => round($discountValue, 2),
+            'max_discount' => $maxDiscount,
+            'min_order_amount' => round($minOrderAmount, 2),
+            'usage_limit' => $usageLimit,
+            'per_user_limit' => $perUserLimit,
+            'starts_at' => $startsAt,
+            'expires_at' => $expiresAt,
+            'status' => $form['status'],
+        ], $couponId > 0 ? $couponId : null);
+
+        $_SESSION['admin_flash'] = $couponId > 0 ? 'Đã cập nhật mã giảm giá.' : 'Đã tạo mã giảm giá mới.';
+        $this->redirectToCoupons();
+    }
+
+    private function toggleCoupon(): void
+    {
+        $couponId = (int) ($_POST['coupon_id'] ?? 0);
+        if ($couponId < 1 || !$this->coupons->toggleStatus($couponId)) {
+            $_SESSION['admin_flash'] = 'Không tìm thấy mã giảm giá cần đổi trạng thái.';
+        } else {
+            $_SESSION['admin_flash'] = 'Đã cập nhật trạng thái mã giảm giá.';
+        }
+        $this->redirectToCoupons();
+    }
+
+    private function deleteCoupon(): void
+    {
+        $couponId = (int) ($_POST['coupon_id'] ?? 0);
+        if ($couponId < 1 || !$this->coupons->findAdminCoupon($couponId)) {
+            $_SESSION['admin_flash'] = 'Không tìm thấy mã giảm giá cần xóa.';
+        } elseif (!$this->coupons->deleteAdminCoupon($couponId)) {
+            $_SESSION['admin_flash'] = 'Mã giảm giá đã được sử dụng trong đơn hàng nên không thể xóa. Hãy tạm ngưng (Tạm ẩn) thay thế.';
+        } else {
+            $_SESSION['admin_flash'] = 'Đã xóa mã giảm giá khỏi hệ thống.';
+        }
+        $this->redirectToCoupons();
+    }
+
+    private function redirectToCoupons(): void
+    {
+        header('Location: index.php?page=admin-coupons');
+        exit;
+    }
+
+    private function redirectToCouponForm(int $couponId = 0): void
+    {
+        if ($couponId > 0) {
+            header('Location: index.php?page=admin-coupon-edit&id=' . $couponId);
+            exit;
+        }
+        header('Location: index.php?page=admin-coupon-create');
         exit;
     }
 }

@@ -7,6 +7,12 @@ return static function (): void {
     $page = (string) ($_GET["page"] ?? "home");
 
     switch ($page) {
+        case "available_coupons":
+            (new HomeController())->availableCoupons();
+            return;
+        case "preview_voucher":
+            (new HomeController())->previewVoucher();
+            return;
         case "create_order":
             (new HomeController())->createOrder();
             return;

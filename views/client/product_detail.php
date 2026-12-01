@@ -20,7 +20,7 @@ $hasDiscount = $product['old'] !== null;
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/home.css?v=order-success">
+  <link rel="stylesheet" href="assets/css/home.css?v=20261201-coupons">
   <style>
     .detail-main { max-width: 1180px; margin: 0 auto; padding: 38px 22px 70px; }
     .breadcrumb { color: #999b95; font-size: 10px; letter-spacing: .07em; margin-bottom: 22px; }

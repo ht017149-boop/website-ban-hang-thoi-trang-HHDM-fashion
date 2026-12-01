@@ -2096,6 +2096,25 @@ body.search-mode .site-footer {
 .checkout-details input,.checkout-details textarea { width:100%; box-sizing:border-box; border:1px solid #dcd9d1; padding:10px; color:#252820; background:#fff; font:12px 'DM Sans',Arial,sans-serif; }
 .checkout-details textarea { resize:vertical; }
 .checkout-address,.checkout-confirm { grid-column:1 / -1; }
+.checkout-details select { width:100%; box-sizing:border-box; border:1px solid #dcd9d1; padding:10px; color:#252820; background:#fff; font:12px 'DM Sans',Arial,sans-serif; }
+.checkout-voucher-field { display:grid; gap:6px; }
+.checkout-voucher-field label { color:#70736a; font-size:11px; }
+.checkout-voucher-row { display:flex; gap:8px; }
+.checkout-voucher-row input { flex:1; text-transform:uppercase; }
+.voucher-apply-btn { min-width:96px; border:1px solid var(--olive); background:#fff; color:var(--olive); font:700 10px 'DM Sans',Arial,sans-serif; letter-spacing:.08em; cursor:pointer; padding:0 14px; transition:background-color .2s var(--ease-out), color .2s var(--ease-out); }
+.voucher-apply-btn:hover:not(:disabled) { background:var(--olive); color:#fff; }
+.voucher-apply-btn:disabled { opacity:.6; cursor:wait; }
+.available-coupons { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
+.available-coupons[hidden],.voucher-status[hidden],.payment-breakdown[hidden] { display:none !important; }
+.coupon-chip { border:1px dashed #b9beaf; background:#f7f8f4; color:#38422f; padding:5px 9px; font:600 10px 'DM Sans',Arial,sans-serif; cursor:pointer; display:inline-flex; align-items:center; gap:5px; transition:border-color .2s var(--ease-out), background-color .2s var(--ease-out); }
+.coupon-chip:hover { border-color:var(--olive); background:#edf2e7; }
+.coupon-chip strong { font-family:monospace; font-size:11px; color:var(--olive); }
+.voucher-status { font-size:11px; line-height:1.5; }
+.voucher-status.is-success { color:#3d6b35; }
+.voucher-status.is-error { color:var(--red); }
+.payment-breakdown { display:grid; gap:6px; padding:10px 0 6px; border-bottom:1px solid var(--line); font-size:11px; color:#5e6258; }
+.payment-breakdown > div { display:flex; justify-content:space-between; align-items:center; }
+.payment-discount-row strong { color:#3d6b35; }
 .checkout-confirm { min-height:44px; border:0; background:var(--olive); color:#fff; font:700 10px 'DM Sans',Arial,sans-serif; letter-spacing:.1em; cursor:pointer; }
 .checkout-confirm:disabled { opacity:.6; cursor:wait; }
 .order-created-notice { display:flex; align-items:center; gap:12px; margin:14px 0; padding:14px; background:#edf4ea; border:1px solid #cbdcc4; color:#33432e; }
