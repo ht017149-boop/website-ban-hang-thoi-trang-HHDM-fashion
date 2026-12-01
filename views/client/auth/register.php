@@ -31,7 +31,7 @@ $e = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES, "U
       <div class="field"><label for="phone">SỐ ĐIỆN THOẠI <span style="font-weight:400;color:#999">(không bắt buộc)</span></label><input id="phone" name="phone" type="tel" maxlength="20" autocomplete="tel" value="<?= $e(
           $old["phone"],
       ) ?>"></div>
-      <div class="grid"><div class="field"><label for="password">MẬT KHẨU</label><input id="password" name="password" type="password" minlength="8" autocomplete="new-password" required></div><div class="field"><label for="password_confirmation">NHẬP LẠI MẬT KHẨU</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="8" autocomplete="new-password" required></div></div>
+      <div class="grid"><div class="field"><label for="password">MẬT KHẨU</label><input id="password" name="password" type="password" minlength="4" autocomplete="new-password" required></div><div class="field"><label for="password_confirmation">NHẬP LẠI MẬT KHẨU</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="4" autocomplete="new-password" required></div></div>
       <button class="submit" type="submit">Tạo tài khoản&nbsp; ↗</button>
       <p class="fine">Bằng việc đăng ký, bạn đồng ý với các điều khoản sử dụng và chính sách bảo mật của HHDM Fashion.</p>
     </form>

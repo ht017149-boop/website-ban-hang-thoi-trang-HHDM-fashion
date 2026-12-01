@@ -67,8 +67,8 @@ class ProfileController
                         !password_verify($currentPassword, (string) ($account["password"] ?? ""))
                     ) {
                         $errors[] = "Mật khẩu hiện tại không đúng.";
-                    } elseif (strlen($newPassword) < 8) {
-                        $errors[] = "Mật khẩu mới cần có ít nhất 8 ký tự.";
+                    } elseif (strlen($newPassword) < 4) {
+                        $errors[] = "Mật khẩu mới cần có ít nhất 4 ký tự.";
                     } elseif ($newPassword === $currentPassword) {
                         $errors[] = "Mật khẩu mới cần khác mật khẩu hiện tại.";
                     } elseif ($newPassword !== $confirmPassword) {

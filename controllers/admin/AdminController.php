@@ -874,8 +874,8 @@ class AdminController
         if (!in_array($old['role'], ['admin', 'customer'], true)) {
             $errors[] = 'Vai trò tài khoản không hợp lệ.';
         }
-        if (strlen($password) < 8) {
-            $errors[] = 'Mật khẩu cần có ít nhất 8 ký tự.';
+        if (strlen($password) < 4) {
+            $errors[] = 'Mật khẩu cần có ít nhất 4 ký tự.';
         }
         if ($password !== $confirmation) {
             $errors[] = 'Mật khẩu xác nhận không khớp.';

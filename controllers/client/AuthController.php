@@ -41,8 +41,8 @@ class AuthController
             if ($old["phone"] !== "" && !preg_match('/^[0-9+().\s-]{8,20}$/', $old["phone"])) {
                 $errors[] = "Số điện thoại chưa hợp lệ.";
             }
-            if (strlen($password) < 8) {
-                $errors[] = "Mật khẩu cần có ít nhất 8 ký tự.";
+            if (strlen($password) < 4) {
+                $errors[] = "Mật khẩu cần có ít nhất 4 ký tự.";
             }
             if ($password !== $confirm) {
                 $errors[] = "Mật khẩu xác nhận không khớp.";

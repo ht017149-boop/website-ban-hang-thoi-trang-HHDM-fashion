@@ -22,7 +22,7 @@ $prompt = static function (string $message): string {
 };
 $fullName = $prompt("Ho va ten quan tri vien: ");
 $email = $prompt("Email: ");
-$password = $prompt("Mat khau (toi thieu 8 ky tu): ");
+$password = $prompt("Mat khau (toi thieu 4 ky tu): ");
 $confirmation = $prompt("Nhap lai mat khau: ");
 
 if ($fullName === "" || mb_strlen($fullName) > 150) {
@@ -33,7 +33,7 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 191) {
     fwrite(STDERR, "Email khong hop le.\n");
     exit(1);
 }
-if (strlen($password) < 8 || $password !== $confirmation) {
+if (strlen($password) < 4 || $password !== $confirmation) {
     fwrite(STDERR, "Mat khau phai co it nhat 8 ky tu va khop nhau.\n");
     exit(1);
 }

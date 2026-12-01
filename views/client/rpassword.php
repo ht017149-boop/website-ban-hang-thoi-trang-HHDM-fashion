@@ -59,12 +59,12 @@
         </div>
         <div class="field">
           <label for="new-password">Mật khẩu mới</label>
-          <input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="8" required>
+          <input id="new-password" name="new_password" type="password" autocomplete="new-password" minlength="4" required>
         </div>
-        <p class="hint">Mật khẩu mới cần có ít nhất 8 ký tự.</p>
+        <p class="hint">Mật khẩu mới cần có ít nhất 4 ký tự.</p>
         <div class="field">
           <label for="confirm-password">Xác nhận mật khẩu mới</label>
-          <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>
+          <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="4" required>
         </div>
         <button class="submit" type="submit">Cập nhật mật khẩu&nbsp; →</button>
       </form>

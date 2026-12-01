@@ -22,8 +22,8 @@
         <div class="field"><label for="phone">SỐ ĐIỆN THOẠI</label><input id="phone" name="phone" maxlength="20" autocomplete="tel" value="<?= $escape(
             $accountOld["phone"],
         ) ?>"></div>
-        <div class="field"><label for="password">MẬT KHẨU</label><input id="password" name="password" type="password" minlength="8" autocomplete="new-password" required></div>
-        <div class="field"><label for="password_confirmation">XÁC NHẬN MẬT KHẨU</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label for="password">MẬT KHẨU</label><input id="password" name="password" type="password" minlength="4" autocomplete="new-password" required></div>
+        <div class="field"><label for="password_confirmation">XÁC NHẬN MẬT KHẨU</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="4" autocomplete="new-password" required></div>
         <div class="field full"><label for="role">VAI TRÒ</label><select id="role" name="role"><option value="customer" <?= $accountOld[
             "role"
         ] === "customer"
@@ -34,7 +34,7 @@
         <div class="field full"><div class="actions"><button class="button" type="submit">TẠO TÀI KHOẢN</button><a class="button button-light" href="index.php?page=admin-accounts" style="text-decoration:none">HỦY</a></div></div>
       </div>
     </form>
-    <p class="hint">Mật khẩu phải có ít nhất 8 ký tự. Chỉ quản trị viên đã đăng nhập mới có thể tạo tài khoản quản trị.</p>
+    <p class="hint">Mật khẩu phải có ít nhất 4 ký tự. Chỉ quản trị viên đã đăng nhập mới có thể tạo tài khoản quản trị.</p>
   </section>
 
   <section class="panel">
