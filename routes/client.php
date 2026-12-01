@@ -34,6 +34,9 @@ return static function (): void {
         case "my_orders":
             (new HomeController())->myOrders();
             return;
+        case "my_order_detail":
+            (new HomeController())->myOrderDetail();
+            return;
         case "request_order_cancellation":
             (new HomeController())->requestOrderCancellation();
             return;

@@ -61,12 +61,14 @@ $heroSlideCount = count($heroSlides);
           <?php if (($user['role'] ?? '') === 'admin'): ?>
             <a href="index.php?page=admin">Quản trị</a>
             <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
+            <a href="index.php?page=my_orders"><span class="action-icon">▤</span><span>Đơn hàng</span></a>
             <form method="post" action="index.php?page=logout" class="logout-form">
               <input type="hidden" name="csrf_token" value="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
               <button type="submit">Đăng xuất</button>
             </form>
           <?php else: ?>
             <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
+            <a href="index.php?page=my_orders"><span class="action-icon">▤</span><span>Đơn hàng</span></a>
             <button class="account-trigger" id="account-trigger" type="button" aria-label="Mở menu tài khoản" aria-expanded="false" aria-controls="account-drawer"><span class="action-icon">♙</span><span class="account-trigger-label">Tài khoản của tôi</span></button>
           <?php endif; ?>
         <?php else: ?>

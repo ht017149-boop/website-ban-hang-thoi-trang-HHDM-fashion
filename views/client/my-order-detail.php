@@ -1,0 +1,154 @@
+<?php
+$money = static fn($value): string => number_format((float) $value, 0, ',', '.') . '₫';
+$date = static fn($value): string => $value ? date('d/m/Y', strtotime((string) $value)) : '';
+$steps = ['confirmed' => 'Đã xác nhận', 'shipping' => 'Đang vận chuyển', 'completed' => 'Đã giao'];
+$statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nhận', 'shipping' => 'Đang giao hàng', 'completed' => 'Đã giao', 'cancelled' => 'Đã hủy'];
+?>
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chi tiết đơn hàng · HHDM</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#f6f7f8;color:#202124;font:14px Arial,sans-serif}
+    .top{height:62px;background:#fff;border-bottom:1px solid #eee;display:flex;align-items:center;justify-content:space-between;padding:0 max(20px,calc((100vw - 1080px)/2));position:sticky;top:0}
+    .brand{color:#222;text-decoration:none;font:700 22px Georgia,serif}
+    .top a:last-child,.back-link{color:#58644b;text-decoration:none;font-size:13px;font-weight:700}
+    .wrap{max-width:920px;margin:34px auto;padding:0 18px}
+    .title{font:500 30px Georgia,serif;margin:0 0 6px}
+    .muted{font-size:11px;color:#777}
+    .card{margin-top:20px;padding:22px;background:#fff;border:1px solid #eceef0;border-radius:12px;box-shadow:0 2px 10px #25282008}
+    .order-head{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #eee;padding-bottom:16px}
+    .status{font-size:12px;color:#59654d;background:#f0f4ed;padding:7px 10px;border-radius:20px;white-space:nowrap}
+    .status.pending{color:#8c6b2e;background:#fbf4e5}
+    .status.cancelled{color:#985050;background:#fbebeb}
+    .timeline{display:grid;grid-template-columns:repeat(3,1fr);margin:24px 0 20px;position:relative}
+    .timeline:before{content:"";height:2px;background:#e7e9e5;position:absolute;top:9px;left:8%;right:8%}
+    .step{position:relative;text-align:center;color:#969a92;font-size:11px}
+    .dot{width:19px;height:19px;border:2px solid #ddd;background:#fff;border-radius:50%;display:block;margin:0 auto 8px;position:relative;z-index:1}
+    .step.done{color:#46553c;font-weight:700}
+    .step.done .dot{background:#58644b;border-color:#58644b;box-shadow:inset 0 0 0 4px #fff}
+    .notice{background:#f4f7f1;color:#485641;border-radius:7px;padding:12px 14px;margin:14px 0;font-size:13px}
+    .details{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;color:#555;font-size:12px;line-height:1.6}
+    .details strong{display:block;color:#282a27;font-size:11px;margin-bottom:3px}
+    .items{border-top:1px solid #eee;margin-top:20px;padding-top:16px}
+    .item{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #f1f1f1}
+    .item-image,.item-placeholder{width:58px;height:58px;flex:0 0 58px;border-radius:7px;object-fit:cover;background:#f1f1ee}
+    .item-info{min-width:0;flex:1}
+    .item-name{font-weight:600}
+    .item-meta{margin-top:5px;color:#777;font-size:12px}
+    .item-total{font-weight:700;white-space:nowrap}
+    .total{display:flex;justify-content:flex-end;gap:12px;margin-top:16px;font-size:15px}
+    .form{background:#f8f8f6;border-radius:8px;padding:16px;margin-top:16px}
+    .form label{display:block;margin:10px 0;font-size:12px}
+    .form input,.form textarea{display:block;width:100%;margin-top:5px;padding:9px;border:1px solid #ddd;border-radius:5px;font:13px Arial,sans-serif}
+    .form textarea{min-height:70px;resize:vertical}
+    .button{padding:9px 12px;border:0;border-radius:5px;background:#58644b;color:#fff;font-weight:700;cursor:pointer}
+    .voucher{margin-top:16px;padding:14px;background:#fff8e8;border:1px dashed #e4a727;border-radius:8px}
+    .voucher-code{display:inline-block;margin:8px 0 4px;padding:8px 12px;background:#fff;border:1px dashed #dba326;font:bold 15px monospace;letter-spacing:.05em}
+    .empty{padding:36px;text-align:center;background:#fff;border-radius:10px;color:#777}
+    @media(max-width:600px){.wrap{margin:22px auto}.card{padding:16px}.details{grid-template-columns:1fr}.order-head{align-items:flex-start}.step{font-size:10px}.item-image,.item-placeholder{width:48px;height:48px;flex-basis:48px}}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="index.php?page=home">HHDM FASHION</a>
+    <a href="index.php?page=my_orders">← Danh sách đơn hàng</a>
+  </header>
+  <main class="wrap">
+    <?php if (!empty($flash)): ?><div class="notice"><?= $escape($flash) ?></div><?php endif; ?>
+    <?php if (!$order): ?>
+      <section class="empty">
+        <h1 class="title">Không tìm thấy đơn hàng</h1>
+        <p>Đơn hàng không tồn tại hoặc bạn không có quyền xem đơn này.</p>
+        <a class="back-link" href="index.php?page=my_orders">Quay lại danh sách đơn</a>
+      </section>
+    <?php else:
+      $progress = array_search($order['status'], ['confirmed', 'shipping', 'completed'], true);
+      $statusLabel = $statusLabels[$order['status']] ?? $order['status'];
+    ?>
+      <a class="back-link" href="index.php?page=my_orders">← Danh sách đơn hàng</a>
+      <article class="card">
+        <header class="order-head">
+          <div>
+            <h1 class="title">Đơn hàng #<?= (int) $order['order_id'] ?></h1>
+            <span class="muted">Đặt ngày <?= $escape(date('d/m/Y H:i', strtotime($order['order_date']))) ?></span>
+          </div>
+          <span class="status <?= $escape($order['status']) ?>"><?= $escape($statusLabel) ?></span>
+        </header>
+        <?php if ($order['status'] === 'cancelled'): ?>
+          <p class="muted">Đơn hàng đã được hủy.</p>
+        <?php elseif ($order['status'] === 'pending'): ?>
+          <div class="notice">Đơn hàng đang chờ xác nhận thanh toán. Thời gian giao sẽ được tính sau khi thanh toán thành công.</div>
+        <?php else: ?>
+          <div class="timeline"><?php foreach ($steps as $stepKey => $stepLabel): $stepIndex = array_search($stepKey, array_keys($steps), true); ?><div class="step <?= $progress !== false && $stepIndex <= $progress ? 'done' : '' ?>"><span class="dot"></span><?= $escape($stepLabel) ?></div><?php endforeach; ?></div>
+          <?php if ($order['expected_delivery_to']): ?><div class="notice"><?php if ($order['status'] === 'completed'): ?>Đã giao ngày <strong><?= $escape($date($order['delivered_at'])) ?></strong>.<?php else: ?>Dự kiến nhận hàng từ <strong><?= $escape($date($order['expected_delivery_from'])) ?> đến <?= $escape($date($order['expected_delivery_to'])) ?></strong>.<?php endif; ?></div><?php endif; ?>
+        <?php endif; ?>
+        <?php if ($order['shipping_company'] || $order['tracking_number'] || !empty($order['shipped_at'])): ?>
+          <div class="notice"><strong><?= $escape($order['shipping_company'] ?: 'Đơn vị vận chuyển') ?></strong><?php if ($order['tracking_number']): ?> · Mã vận đơn <?= $escape($order['tracking_number']) ?><?php endif; ?><?php if (!empty($order['shipped_at'])): ?><br>Đã bàn giao lúc <?= $escape(date('d/m/Y H:i', strtotime((string) $order['shipped_at']))) ?><?php endif; ?></div>
+        <?php endif; ?>
+        <section class="details">
+          <div><strong>NGƯỜI NHẬN</strong><?= $escape($order['recipient_name']) ?> · <?= $escape($order['recipient_phone']) ?></div>
+          <div><strong>ĐỊA CHỈ GIAO HÀNG</strong><?= nl2br($escape($order['shipping_address'])) ?></div>
+          <div><strong>THANH TOÁN</strong><?= ($order['payment_method'] ?? '') === 'cod' ? (!empty($order['cod_collected_at']) ? 'COD đã thu lúc ' . $escape(date('d/m/Y H:i', strtotime($order['cod_collected_at']))) : 'Thanh toán khi nhận hàng (COD)') : (($order['payment_status'] ?? '') === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán') ?></div>
+        </section>
+        <section class="items">
+          <strong>SẢN PHẨM</strong>
+          <?php foreach ($order['items'] as $item):
+            $imageValue = (string) ($item['image_url'] ?? '');
+            $imageUrl = preg_match('/^https?:\/\//i', $imageValue)
+              ? $imageValue
+              : (strpos($imageValue, 'assets/uploads/') === 0
+                ? BASE_URL . $imageValue
+                : ($imageValue !== '' ? 'https://images.unsplash.com/' . $imageValue . '?auto=format&fit=crop&w=180&q=75' : ''));
+          ?>
+            <div class="item">
+              <?php if ($imageUrl !== ''): ?><img class="item-image" src="<?= $escape($imageUrl) ?>" alt="<?= $escape($item['product_name']) ?>" loading="lazy"><?php else: ?><span class="item-placeholder" role="img" aria-label="Sản phẩm chưa có ảnh"></span><?php endif; ?>
+              <div class="item-info"><div class="item-name"><?= $escape($item['product_name']) ?></div><div class="item-meta">Size <?= $escape($item['size']) ?> · Số lượng <?= (int) $item['quantity'] ?></div></div>
+              <span class="item-total"><?= $money($item['subtotal']) ?></span>
+            </div>
+          <?php endforeach; ?>
+          <div class="total"><span>Tổng thanh toán</span><strong><?= $money($order['total_amount']) ?></strong></div>
+        </section>
+        <?php if (!empty($order['note'])): ?><div class="notice">Ưu đãi đã áp dụng: <?= $escape($order['note']) ?></div><?php endif; ?>
+        <?php if (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
+          <form method="post" action="index.php?page=update_order_details" class="form">
+            <strong>Sửa thông tin nhận hàng</strong>
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+            <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
+            <label>Người nhận<input name="recipient" maxlength="150" value="<?= $escape($order['recipient_name']) ?>" required></label>
+            <label>Số điện thoại<input name="phone" maxlength="20" value="<?= $escape($order['recipient_phone']) ?>" required></label>
+            <label>Địa chỉ<textarea name="address" maxlength="500" required><?= $escape($order['shipping_address']) ?></textarea></label>
+            <button class="button" type="submit">Lưu thông tin nhận hàng</button>
+          </form>
+        <?php endif; ?>
+        <?php if (($order['cancel_request_status'] ?? 'none') === 'requested'): ?>
+          <div class="notice">Yêu cầu hủy đang chờ cửa hàng xem xét. Lý do: <?= $escape($order['cancel_reason'] ?? '') ?></div>
+        <?php elseif (($order['cancel_request_status'] ?? '') === 'rejected'): ?>
+          <div class="notice">Cửa hàng chưa chấp thuận hủy đơn. <?= $escape($order['cancel_admin_note'] ?? '') ?></div>
+        <?php elseif ($order['status'] === 'cancelled'): ?>
+          <div class="notice">Đơn đã hủy. <?= $escape($order['cancel_reason'] ?? '') ?> <?= ($order['refund_status'] ?? 'none') === 'pending' ? 'Khoản thanh toán đang chờ cửa hàng hoàn.' : (($order['refund_status'] ?? '') === 'refunded' ? 'Cửa hàng đã ghi nhận hoàn tiền.' : '') ?> <?= $escape($order['refund_note'] ?? '') ?></div>
+        <?php elseif (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
+          <form method="post" action="index.php?page=request_order_cancellation" class="form">
+            <strong>Yêu cầu hủy đơn</strong>
+            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+            <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
+            <label>Lý do hủy<textarea name="reason" maxlength="500" required></textarea></label>
+            <button class="button" type="submit">Gửi yêu cầu hủy</button>
+            <p class="muted">Đơn chỉ được hủy sau khi cửa hàng duyệt.</p>
+          </form>
+        <?php endif; ?>
+        <?php foreach ($order['vouchers'] as $voucher): ?>
+          <div class="voucher">
+            <strong>Voucher giao trễ · Giảm <?= (int) $voucher['discount_percent'] ?>% cho <?= $escape($voucher['product_name']) ?></strong><br>
+            <code class="voucher-code"><?= $escape($voucher['code']) ?></code><br>
+            <span class="muted">Nhập mã này khi mua lại đúng sản phẩm trước <?= $escape($date($voucher['expires_at'])) ?>. Trạng thái: <?= $voucher['status'] === 'available' ? 'Chưa sử dụng' : ($voucher['status'] === 'redeemed' ? 'Đã sử dụng' : ($voucher['status'] === 'expired' ? 'Đã hết hạn' : 'Đang áp dụng')) ?>.</span>
+          </div>
+        <?php endforeach; ?>
+      </article>
+    <?php endif; ?>
+  </main>
+</body>
+</html>
