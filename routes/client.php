@@ -8,6 +8,12 @@ return static function (): void {
     $page = (string) ($_GET["page"] ?? "home");
 
     switch ($page) {
+        case "available_coupons":
+            (new HomeController())->availableCoupons();
+            return;
+        case "preview_voucher":
+            (new HomeController())->previewVoucher();
+            return;
         case "create_order":
             (new HomeController())->createOrder();
             return;
@@ -28,6 +34,9 @@ return static function (): void {
             return;
         case "my_orders":
             (new HomeController())->myOrders();
+            return;
+        case "my_order_detail":
+            (new HomeController())->myOrderDetail();
             return;
         case "request_order_cancellation":
             (new HomeController())->requestOrderCancellation();

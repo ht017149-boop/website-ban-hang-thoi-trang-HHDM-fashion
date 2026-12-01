@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/BaseModel.php';
+require_once __DIR__ . '/CouponModel.php';
 
 class OrderModel extends BaseModel
 {
@@ -10,6 +11,7 @@ class OrderModel extends BaseModel
     {
         parent::__construct();
         $this->ensureWorkflowSchema();
+        (new CouponModel())->ensureSchema();
     }
 
     private function ensureWorkflowSchema(): void
@@ -50,6 +52,188 @@ class OrderModel extends BaseModel
         self::$workflowSchemaEnsured = true;
     }
 
+    public function previewCheckoutVoucher(int $userId, array $items, string $voucherCode): array
+    {
+        if ($userId < 1 || !$items || count($items) > 50) {
+            throw new InvalidArgumentException('Giỏ hàng không hợp lệ.');
+        }
+        $voucherCode = strtoupper(trim($voucherCode));
+        $pricing = $this->calculateOrderPricing($userId, $items, $voucherCode, false);
+
+        return [
+            'subtotal' => $pricing['subtotal'],
+            'discount' => $pricing['discount'],
+            'amount' => $pricing['total'],
+            'note' => $pricing['note'],
+        ];
+    }
+
+    private function calculateOrderPricing(int $userId, array $items, string $voucherCode, bool $forUpdate): array
+    {
+        $combined = [];
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                throw new InvalidArgumentException('Thông tin sản phẩm không hợp lệ.');
+            }
+            $key = (string) ($item['product_id'] ?? '') . ':' . trim((string) ($item['size'] ?? ''));
+            if (!isset($combined[$key])) {
+                $combined[$key] = $item;
+            } else {
+                $combined[$key]['quantity'] = (int) ($combined[$key]['quantity'] ?? 0) + (int) ($item['quantity'] ?? 0);
+            }
+        }
+        $items = array_values($combined);
+
+        $lockClause = $forUpdate ? ' FOR UPDATE' : '';
+        $lateVoucher = null;
+        $coupon = null;
+        if ($voucherCode !== '') {
+            $voucherLookup = $this->pdo->prepare(
+                "SELECT voucher_id, product_id, discount_percent FROM late_delivery_vouchers
+                 WHERE code = :code AND user_id = :user_id AND status = 'available'
+                   AND expires_at >= CURRENT_TIMESTAMP" . $lockClause
+            );
+            $voucherLookup->execute(['code' => $voucherCode, 'user_id' => $userId]);
+            $lateVoucher = $voucherLookup->fetch() ?: null;
+
+            if (!$lateVoucher) {
+                $couponLookup = $this->pdo->prepare(
+                    "SELECT coupon_id, code, discount_type, discount_value, max_discount,
+                            min_order_amount, usage_limit, used_count, per_user_limit, status,
+                            (starts_at IS NOT NULL AND starts_at > NOW()) AS not_started,
+                            (expires_at IS NOT NULL AND expires_at < NOW()) AS is_expired
+                     FROM coupons
+                     WHERE code = :code
+                     LIMIT 1" . $lockClause
+                );
+                $couponLookup->execute(['code' => $voucherCode]);
+                $coupon = $couponLookup->fetch() ?: null;
+                if (!$coupon) {
+                    throw new DomainException('Mã giảm giá / voucher không tồn tại, đã dùng hoặc đã hết hạn.');
+                }
+                if ($coupon['status'] !== 'active') {
+                    throw new DomainException('Mã giảm giá này hiện đang tạm ngưng.');
+                }
+                if ((int) $coupon['not_started'] === 1) {
+                    throw new DomainException('Mã giảm giá này chưa đến thời gian áp dụng.');
+                }
+                if ((int) $coupon['is_expired'] === 1) {
+                    throw new DomainException('Mã giảm giá này đã hết hạn.');
+                }
+                if ($coupon['usage_limit'] !== null && (int) $coupon['used_count'] >= (int) $coupon['usage_limit']) {
+                    throw new DomainException('Mã giảm giá này đã hết lượt sử dụng.');
+                }
+                $userUsage = $this->pdo->prepare(
+                    "SELECT COUNT(*) FROM orders
+                     WHERE user_id = :user_id AND coupon_id = :coupon_id AND status <> 'cancelled'"
+                );
+                $userUsage->execute([
+                    'user_id' => $userId,
+                    'coupon_id' => (int) $coupon['coupon_id'],
+                ]);
+                if ((int) $userUsage->fetchColumn() >= (int) $coupon['per_user_limit']) {
+                    throw new DomainException('Bạn đã dùng hết số lượt cho phép của mã giảm giá này.');
+                }
+            }
+        }
+
+        $lines = [];
+        $grossTotal = 0;
+        $totalAfterLineDiscount = 0;
+        $totalDiscount = 0;
+        $voucherMatched = false;
+
+        $lookup = $this->pdo->prepare(
+            "SELECT p.product_id, p.product_name, p.price, p.sale_price, pv.variant_id,
+                    pv.size, pv.stock_quantity, pv.additional_price
+             FROM products p
+             INNER JOIN product_variants pv ON pv.product_id = p.product_id AND pv.status = 'active'
+             INNER JOIN categories c ON c.category_id = p.category_id AND c.status = 'active'
+             WHERE p.product_id = :product_id AND p.status = 'active' AND pv.size = :size" . $lockClause
+        );
+
+        foreach ($items as $item) {
+            $productId = filter_var($item['product_id'] ?? null, FILTER_VALIDATE_INT);
+            $size = trim((string) ($item['size'] ?? ''));
+            $quantity = filter_var($item['quantity'] ?? null, FILTER_VALIDATE_INT);
+            if (!$productId || !$quantity || $quantity < 1 || $quantity > 100 || $size === '') {
+                throw new InvalidArgumentException('Thông tin sản phẩm hoặc số lượng không hợp lệ.');
+            }
+            $lookup->execute(['product_id' => $productId, 'size' => $size]);
+            $product = $lookup->fetch();
+            if (!$product) {
+                throw new DomainException('Một sản phẩm hoặc kích cỡ đã không còn kinh doanh. Vui lòng tải lại giỏ hàng.');
+            }
+            if ((int) $product['stock_quantity'] < $quantity) {
+                throw new DomainException('Size ' . $size . ' của ' . $product['product_name'] . ' không đủ tồn kho.');
+            }
+            $grossPrice = (float) ($product['sale_price'] ?? $product['price']) + (float) $product['additional_price'];
+            $grossUnitInt = (int) round($grossPrice);
+            $unitDiscount = $lateVoucher && (int) $lateVoucher['product_id'] === (int) $product['product_id']
+                ? (int) round($grossPrice * (int) $lateVoucher['discount_percent'] / 100)
+                : 0;
+            $price = max(0, $grossUnitInt - $unitDiscount);
+            $discount = $unitDiscount * $quantity;
+            $voucherMatched = $voucherMatched || $discount > 0;
+            $subtotal = $price * $quantity;
+            $grossTotal += $grossUnitInt * $quantity;
+            $totalDiscount += $discount;
+            $totalAfterLineDiscount += $subtotal;
+            $lines[] = [
+                'product_id' => (int) $product['product_id'],
+                'variant_id' => (int) $product['variant_id'],
+                'name' => $product['product_name'],
+                'size' => $product['size'],
+                'quantity' => $quantity,
+                'price' => $price,
+                'discount' => $discount,
+                'subtotal' => $subtotal,
+            ];
+        }
+
+        if ($lateVoucher && !$voucherMatched) {
+            throw new DomainException('Voucher này chỉ dùng được cho sản phẩm tương ứng trong đơn.');
+        }
+
+        $note = $lateVoucher ? 'Đã áp dụng voucher ' . $voucherCode . ' (giảm ' . number_format($totalDiscount, 0, ',', '.') . '₫).' : null;
+        $finalTotal = $totalAfterLineDiscount;
+
+        if ($coupon) {
+            $minOrder = (float) $coupon['min_order_amount'];
+            if ($grossTotal < $minOrder) {
+                throw new DomainException(
+                    'Đơn hàng cần tối thiểu ' . number_format($minOrder, 0, ',', '.') . '₫ để áp dụng mã ' . $coupon['code'] . '.'
+                );
+            }
+            if ($coupon['discount_type'] === 'percent') {
+                $couponDiscount = (int) round($grossTotal * (float) $coupon['discount_value'] / 100);
+                if ($coupon['max_discount'] !== null && (float) $coupon['max_discount'] > 0) {
+                    $couponDiscount = min($couponDiscount, (int) round((float) $coupon['max_discount']));
+                }
+            } else {
+                $couponDiscount = (int) round((float) $coupon['discount_value']);
+            }
+            $couponDiscount = min($grossTotal, max(0, $couponDiscount));
+            $totalDiscount = $couponDiscount;
+            $finalTotal = $grossTotal - $couponDiscount;
+            $note = 'Đã áp dụng mã giảm giá ' . $coupon['code'] . ' (giảm ' . number_format($totalDiscount, 0, ',', '.') . '₫).';
+        }
+
+        if ($finalTotal < 1000) {
+            throw new InvalidArgumentException('Tổng thanh toán tối thiểu là 1.000₫.');
+        }
+
+        return [
+            'lines' => $lines,
+            'subtotal' => $grossTotal,
+            'discount' => $totalDiscount,
+            'total' => $finalTotal,
+            'late_voucher' => $lateVoucher,
+            'coupon' => $coupon,
+            'note' => $note,
+        ];
+    }
+
     public function createPendingOrder(int $userId, array $items, array $shipping, string $paymentMethod = 'bank_transfer'): array
     {
         if (!in_array($paymentMethod, ['bank_transfer', 'cod'], true)) {
@@ -68,89 +252,20 @@ class OrderModel extends BaseModel
             throw new InvalidArgumentException('Vui lòng nhập tên người nhận, số điện thoại và địa chỉ giao hàng hợp lệ.');
         }
 
-        $combined = [];
-        foreach ($items as $item) {
-            if (!is_array($item)) throw new InvalidArgumentException('Thông tin sản phẩm không hợp lệ.');
-            $key = (string) ($item['product_id'] ?? '') . ':' . trim((string) ($item['size'] ?? ''));
-            if (!isset($combined[$key])) $combined[$key] = $item;
-            else $combined[$key]['quantity'] = (int) ($combined[$key]['quantity'] ?? 0) + (int) ($item['quantity'] ?? 0);
-        }
-        $items = array_values($combined);
-
         $this->pdo->beginTransaction();
         try {
-            $lines = [];
-            $total = 0;
-            $totalDiscount = 0;
-            $voucher = null;
-            if ($voucherCode !== '') {
-                $voucherLookup = $this->pdo->prepare(
-                    "SELECT voucher_id, product_id, discount_percent FROM late_delivery_vouchers
-                     WHERE code = :code AND user_id = :user_id AND status = 'available'
-                       AND expires_at >= CURRENT_TIMESTAMP FOR UPDATE"
-                );
-                $voucherLookup->execute(['code' => $voucherCode, 'user_id' => $userId]);
-                $voucher = $voucherLookup->fetch();
-                if (!$voucher) throw new DomainException('Mã voucher không hợp lệ, đã dùng hoặc đã hết hạn.');
-            }
-            $voucherMatched = false;
-            $lookup = $this->pdo->prepare(
-                "SELECT p.product_id, p.product_name, p.price, p.sale_price, pv.variant_id,
-                        pv.size, pv.stock_quantity, pv.additional_price
-                 FROM products p
-                 INNER JOIN product_variants pv ON pv.product_id = p.product_id AND pv.status = 'active'
-                 INNER JOIN categories c ON c.category_id = p.category_id AND c.status = 'active'
-                 WHERE p.product_id = :product_id AND p.status = 'active' AND pv.size = :size
-                 FOR UPDATE"
-            );
-            foreach ($items as $item) {
-                $productId = filter_var($item['product_id'] ?? null, FILTER_VALIDATE_INT);
-                $size = trim((string) ($item['size'] ?? ''));
-                $quantity = filter_var($item['quantity'] ?? null, FILTER_VALIDATE_INT);
-                if (!$productId || !$quantity || $quantity < 1 || $quantity > 100 || $size === '') {
-                    throw new InvalidArgumentException('Thông tin sản phẩm hoặc số lượng không hợp lệ.');
-                }
-                $lookup->execute(['product_id' => $productId, 'size' => $size]);
-                $product = $lookup->fetch();
-                if (!$product) {
-                    throw new DomainException('Một sản phẩm hoặc kích cỡ đã không còn kinh doanh. Vui lòng tải lại giỏ hàng.');
-                }
-                if ((int) $product['stock_quantity'] < $quantity) {
-                    throw new DomainException('Size ' . $size . ' của ' . $product['product_name'] . ' không đủ tồn kho.');
-                }
-                $grossPrice = (float) ($product['sale_price'] ?? $product['price']) + (float) $product['additional_price'];
-                $unitDiscount = $voucher && (int) $voucher['product_id'] === (int) $product['product_id']
-                    ? (int) round($grossPrice * (int) $voucher['discount_percent'] / 100)
-                    : 0;
-                $price = max(0, (int) round($grossPrice) - $unitDiscount);
-                $discount = $unitDiscount * $quantity;
-                $voucherMatched = $voucherMatched || $discount > 0;
-                $subtotal = $price * $quantity;
-                $totalDiscount += $discount;
-                $total += $subtotal;
-                $lines[] = [
-                    'product_id' => (int) $product['product_id'],
-                    'variant_id' => (int) $product['variant_id'],
-                    'name' => $product['product_name'],
-                    'size' => $product['size'],
-                    'quantity' => $quantity,
-                    'price' => $price,
-                    'discount' => $discount,
-                    'subtotal' => $subtotal,
-                ];
-            }
-            if ($voucher && !$voucherMatched) {
-                throw new DomainException('Voucher này chỉ dùng được cho sản phẩm tương ứng trong đơn.');
-            }
-            if ($total < 1000) {
-                throw new InvalidArgumentException('Tổng thanh toán tối thiểu là 1.000₫.');
-            }
+            $pricing = $this->calculateOrderPricing($userId, $items, $voucherCode, true);
+            $lines = $pricing['lines'];
+            $total = $pricing['total'];
+            $totalDiscount = $pricing['discount'];
+            $lateVoucher = $pricing['late_voucher'];
+            $coupon = $pricing['coupon'];
 
             $order = $this->pdo->prepare(
                 "INSERT INTO orders (user_id, recipient_name, recipient_phone, total_amount, status, payment_method,
-                        expected_delivery_from, expected_delivery_to, shipping_address, note)
+                        expected_delivery_from, expected_delivery_to, shipping_address, coupon_id, coupon_code, discount_amount, note)
                  VALUES (:user_id, :recipient_name, :recipient_phone, :total_amount, :status, :payment_method,
-                        :expected_delivery_from, :expected_delivery_to, :shipping_address, :note)"
+                        :expected_delivery_from, :expected_delivery_to, :shipping_address, :coupon_id, :coupon_code, :discount_amount, :note)"
             );
             $order->execute([
                 'user_id' => $userId,
@@ -162,7 +277,10 @@ class OrderModel extends BaseModel
                 'expected_delivery_from' => $paymentMethod === 'cod' ? date('Y-m-d', strtotime('+3 days')) : null,
                 'expected_delivery_to' => $paymentMethod === 'cod' ? date('Y-m-d', strtotime('+5 days')) : null,
                 'shipping_address' => $address,
-                'note' => $voucher ? 'Đã áp dụng voucher ' . $voucherCode . ' (giảm ' . $totalDiscount . '₫).' : null,
+                'coupon_id' => $coupon ? (int) $coupon['coupon_id'] : null,
+                'coupon_code' => $coupon ? $coupon['code'] : null,
+                'discount_amount' => $totalDiscount,
+                'note' => $pricing['note'],
             ]);
             $orderId = (int) $this->pdo->lastInsertId();
             $lineInsert = $this->pdo->prepare(
@@ -189,13 +307,26 @@ class OrderModel extends BaseModel
                     WHERE pv.product_id = p.product_id AND pv.status = \'active\'
                 ) WHERE p.product_id IN (' . implode(',', array_unique(array_column($lines, 'product_id'))) . ')'
             );
-            if ($voucher) {
+            if ($lateVoucher) {
                 $reserve = $this->pdo->prepare(
                     "UPDATE late_delivery_vouchers SET status = 'reserved', reserved_order_id = :order_id
                      WHERE voucher_id = :voucher_id AND status = 'available'"
                 );
-                $reserve->execute(['order_id' => $orderId, 'voucher_id' => $voucher['voucher_id']]);
-                if ($reserve->rowCount() !== 1) throw new DomainException('Voucher vừa được sử dụng ở đơn hàng khác.');
+                $reserve->execute(['order_id' => $orderId, 'voucher_id' => $lateVoucher['voucher_id']]);
+                if ($reserve->rowCount() !== 1) {
+                    throw new DomainException('Voucher vừa được sử dụng ở đơn hàng khác.');
+                }
+            }
+            if ($coupon) {
+                $useCoupon = $this->pdo->prepare(
+                    "UPDATE coupons SET used_count = used_count + 1
+                     WHERE coupon_id = :coupon_id AND status = 'active'
+                       AND (usage_limit IS NULL OR used_count < usage_limit)"
+                );
+                $useCoupon->execute(['coupon_id' => (int) $coupon['coupon_id']]);
+                if ($useCoupon->rowCount() !== 1) {
+                    throw new DomainException('Mã giảm giá vừa hết lượt sử dụng.');
+                }
             }
             $this->pdo->commit();
             return ['order_id' => $orderId, 'reference' => 'HHDM' . str_pad((string) $orderId, 8, '0', STR_PAD_LEFT), 'amount' => $total, 'discount' => $totalDiscount, 'items' => $lines, 'payment_method' => $paymentMethod];
@@ -205,13 +336,27 @@ class OrderModel extends BaseModel
         }
     }
 
+    private function releaseOrderPromotions(int $orderId, ?int $couponId): void
+    {
+        $this->pdo->prepare(
+            "UPDATE late_delivery_vouchers SET status = 'available', reserved_order_id = NULL
+             WHERE reserved_order_id = :order_id AND status = 'reserved'"
+        )->execute(['order_id' => $orderId]);
+        if ($couponId !== null && $couponId > 0) {
+            $this->pdo->prepare(
+                'UPDATE coupons SET used_count = GREATEST(0, used_count - 1) WHERE coupon_id = :coupon_id'
+            )->execute(['coupon_id' => $couponId]);
+        }
+    }
+
     public function cancelAndRestock(int $orderId): void
     {
         $this->pdo->beginTransaction();
         try {
-            $orderLock = $this->pdo->prepare('SELECT status FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $orderLock = $this->pdo->prepare('SELECT status, coupon_id FROM orders WHERE order_id = :order_id FOR UPDATE');
             $orderLock->execute(['order_id' => $orderId]);
-            if ($orderLock->fetchColumn() !== 'pending') {
+            $orderRow = $orderLock->fetch();
+            if (!$orderRow || $orderRow['status'] !== 'pending') {
                 $this->pdo->commit();
                 return;
             }
@@ -228,7 +373,7 @@ class OrderModel extends BaseModel
             }
             $this->pdo->prepare("UPDATE orders SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
             $this->pdo->prepare("UPDATE order_payments SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
-            $this->pdo->prepare("UPDATE late_delivery_vouchers SET status = 'available', reserved_order_id = NULL WHERE reserved_order_id = :order_id AND status = 'reserved'")->execute(['order_id' => $orderId]);
+            $this->releaseOrderPromotions($orderId, $orderRow['coupon_id'] !== null ? (int) $orderRow['coupon_id'] : null);
             $this->pdo->commit();
         } catch (Throwable $exception) {
             if ($this->pdo->inTransaction()) $this->pdo->rollBack();
@@ -283,7 +428,7 @@ class OrderModel extends BaseModel
         if (mb_strlen($adminNote) > 500) throw new InvalidArgumentException('Ghi chú admin tối đa 500 ký tự.');
         $this->pdo->beginTransaction();
         try {
-            $lock = $this->pdo->prepare('SELECT status, shipped_at, cancel_request_status FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $lock = $this->pdo->prepare('SELECT status, shipped_at, cancel_request_status, coupon_id FROM orders WHERE order_id = :order_id FOR UPDATE');
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
             if (!$order || $order['cancel_request_status'] !== 'requested') {
@@ -313,8 +458,7 @@ class OrderModel extends BaseModel
                 ]);
                 $this->pdo->prepare("UPDATE order_payments SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")
                     ->execute(['order_id' => $orderId]);
-                $this->pdo->prepare("UPDATE late_delivery_vouchers SET status = 'available', reserved_order_id = NULL WHERE reserved_order_id = :order_id AND status = 'reserved'")
-                    ->execute(['order_id' => $orderId]);
+                $this->releaseOrderPromotions($orderId, $order['coupon_id'] !== null ? (int) $order['coupon_id'] : null);
             } else {
                 $update = $this->pdo->prepare(
                     "UPDATE orders SET cancel_request_status = 'rejected', cancel_reviewed_at = CURRENT_TIMESTAMP,
@@ -339,7 +483,7 @@ class OrderModel extends BaseModel
         if ($reason === '' || mb_strlen($reason) > 500) throw new InvalidArgumentException('Nhập lý do hủy đơn (tối đa 500 ký tự).');
         $this->pdo->beginTransaction();
         try {
-            $lock = $this->pdo->prepare('SELECT status, shipped_at, cancel_request_status FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $lock = $this->pdo->prepare('SELECT status, shipped_at, cancel_request_status, coupon_id FROM orders WHERE order_id = :order_id FOR UPDATE');
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
             if (!$order || !in_array($order['status'], ['pending', 'confirmed'], true)
@@ -360,8 +504,7 @@ class OrderModel extends BaseModel
             $update->execute(['reason' => $reason, 'admin_note' => $reason, 'refund_status' => $paid ? 'pending' : 'none', 'order_id' => $orderId]);
             $this->pdo->prepare("UPDATE order_payments SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")
                 ->execute(['order_id' => $orderId]);
-            $this->pdo->prepare("UPDATE late_delivery_vouchers SET status = 'available', reserved_order_id = NULL WHERE reserved_order_id = :order_id AND status = 'reserved'")
-                ->execute(['order_id' => $orderId]);
+            $this->releaseOrderPromotions($orderId, $order['coupon_id'] !== null ? (int) $order['coupon_id'] : null);
             $this->pdo->commit();
             return true;
         } catch (Throwable $exception) {
@@ -433,6 +576,24 @@ class OrderModel extends BaseModel
         return $this->attachOrderDetails($orders);
     }
 
+    public function getOrderForUser(int $orderId, int $userId): ?array
+    {
+        if ($orderId < 1 || $userId < 1) return null;
+        $this->issueLateDeliveryVouchers();
+        $statement = $this->pdo->prepare(
+            'SELECT o.order_id, o.order_date, o.total_amount, o.status, o.payment_method, o.shipping_address, o.recipient_name, o.recipient_phone,
+                    o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
+                    o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
+                    o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    op.status AS payment_status, op.paid_at
+             FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
+             WHERE o.order_id = :order_id AND o.user_id = :user_id'
+        );
+        $statement->execute(['order_id' => $orderId, 'user_id' => $userId]);
+        $orders = $this->attachOrderDetails($statement->fetchAll());
+        return $orders[0] ?? null;
+    }
+
     public function getAdminOrders(bool $includeArchived = false): array
     {
         $this->issueLateDeliveryVouchers();
@@ -488,7 +649,7 @@ class OrderModel extends BaseModel
         $orderIds = array_map('intval', array_column($orders, 'order_id'));
         $idList = implode(',', $orderIds);
         $items = $this->pdo->query(
-            'SELECT oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, pv.size, p.product_name
+            'SELECT oi.order_id, oi.product_id, oi.quantity, oi.unit_price, oi.subtotal, pv.size, p.product_name, p.image_url
              FROM order_items oi INNER JOIN products p ON p.product_id = oi.product_id
              INNER JOIN product_variants pv ON pv.variant_id = oi.variant_id
              WHERE oi.order_id IN (' . $idList . ') ORDER BY oi.order_id, oi.order_item_id'
