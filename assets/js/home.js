@@ -52,9 +52,27 @@
         drawer.setAttribute("aria-hidden", "true");
         syncDrawerState();
     }
+    function setAccountPanel(panel) {
+        if (!accountDrawer) return;
+        const target = panel === "privacy" ? "privacy" : "main";
+        accountDrawer.querySelectorAll("[data-panel]").forEach((el) => {
+            const active = el.dataset.panel === target;
+            el.hidden = !active;
+            el.classList.toggle("is-active", active);
+        });
+        const back = document.getElementById("account-back");
+        const kicker = document.getElementById("account-drawer-kicker");
+        const title = document.getElementById("account-drawer-title");
+        const greeting = document.getElementById("account-drawer-greeting");
+        if (back) back.hidden = target === "main";
+        if (kicker) kicker.textContent = target === "privacy" ? "HHDM PRIVACY" : "HHDM ACCOUNT";
+        if (title) title.textContent = target === "privacy" ? "Quyền riêng tư và tài khoản" : "Cài đặt";
+        if (greeting) greeting.hidden = target === "privacy";
+    }
     function showAccount() {
         if (!accountDrawer) return;
         hideCart();
+        setAccountPanel("main");
         accountDrawer.classList.add("is-open");
         accountDrawer.setAttribute("aria-hidden", "false");
         accountTrigger?.setAttribute("aria-expanded", "true");
@@ -65,6 +83,7 @@
         accountDrawer.classList.remove("is-open");
         accountDrawer.setAttribute("aria-hidden", "true");
         accountTrigger?.setAttribute("aria-expanded", "false");
+        setAccountPanel("main");
         syncDrawerState();
     }
     function renderCart() {
@@ -128,6 +147,10 @@
         else showAccount();
     });
     document.getElementById("account-close")?.addEventListener("click", hideAccount);
+    document.getElementById("account-back")?.addEventListener("click", () => setAccountPanel("main"));
+    accountDrawer?.querySelectorAll("[data-account-target]").forEach((btn) => {
+        btn.addEventListener("click", () => setAccountPanel(btn.dataset.accountTarget));
+    });
     backdrop.addEventListener("click", () => {
         hideCart();
         hideAccount();

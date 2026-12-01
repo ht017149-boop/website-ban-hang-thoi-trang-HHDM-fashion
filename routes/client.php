@@ -2,6 +2,7 @@
 
 require_once PATH_CONTROLLER_CLIENT . "HomeController.php";
 require_once PATH_CONTROLLER_CLIENT . "AuthController.php";
+require_once PATH_CONTROLLER_CLIENT . "ProfileController.php";
 
 return static function (): void {
     $page = (string) ($_GET["page"] ?? "home");
@@ -45,6 +46,12 @@ return static function (): void {
             return;
         case "product_detail":
             (new HomeController())->detail();
+            return;
+        case "profile":
+            (new ProfileController())->handle();
+            return;
+        case "rpassword":
+            (new ProfileController())->changePassword();
             return;
         case "home":
         default:

@@ -46,7 +46,7 @@ $heroSlideCount = count($heroSlides);
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/home.css?v=account-drawer-delivery-greeting">
+  <link rel="stylesheet" href="assets/css/home.css?v=account-settings-drawer">
 </head>
 <body data-logged-in="<?= !empty($user) ? 'true' : 'false' ?>" data-user-id="<?= (int) ($user['user_id'] ?? 0) ?>" data-user-name="<?= $escape($user['full_name'] ?? '') ?>" data-csrf-token="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
   <div class="announcement"><span>GIAO HÀNG MIỄN PHÍ</span> cho đơn hàng từ 799.000₫ <b>✦</b> Ưu đãi thành viên mới đến 15%</div>
@@ -67,7 +67,7 @@ $heroSlideCount = count($heroSlides);
             </form>
           <?php else: ?>
             <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
-            <button class="account-trigger" id="account-trigger" type="button" aria-label="Mở menu tài khoản" aria-expanded="false" aria-controls="account-drawer"><span class="action-icon">♙</span><span class="account-trigger-label">Tài khoản của tôi</span></button>
+            <button class="account-trigger" id="account-trigger" type="button" aria-label="Mở cài đặt tài khoản" aria-expanded="false" aria-controls="account-drawer"><span class="action-icon account-settings-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .3 1.7 1.7 0 0 0-.82 1.46V21a2 2 0 0 1-4 0v-.09a1.7 1.7 0 0 0-.67-1.31 1.7 1.7 0 0 0-1-.3 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.3-1 1.7 1.7 0 0 0-1.46-.82H2.75a2 2 0 0 1 0-4h.09a1.7 1.7 0 0 0 1.31-.67 1.7 1.7 0 0 0 .3-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.3 1.7 1.7 0 0 0 .82-1.46V2.75a2 2 0 0 1 4 0v.09a1.7 1.7 0 0 0 .67 1.31 1.7 1.7 0 0 0 1 .3 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 .3 1 1.7 1.7 0 0 0 1.46.82h.09a2 2 0 0 1 0 4h-.09a1.7 1.7 0 0 0-1.31.67 1.7 1.7 0 0 0-.3 1z"></path></svg></span></button>
           <?php endif; ?>
         <?php else: ?>
           <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
@@ -127,25 +127,35 @@ $heroSlideCount = count($heroSlides);
   <?php if ($user && ($user['role'] ?? '') !== 'admin'): ?>
   <aside class="account-drawer" id="account-drawer" aria-hidden="true">
     <div class="cart-head account-drawer-head">
-      <div>
-        <span class="section-kicker">HHDM ACCOUNT</span><h2>Tài khoản của tôi</h2><p class="account-drawer-greeting">Xin chào, <?= $escape($user['full_name'] ?? 'bạn') ?></p>
+      <div class="account-drawer-head-copy">
+        <button class="account-drawer-back" id="account-back" type="button" aria-label="Quay lại" hidden>←</button>
+        <div>
+          <span class="section-kicker" id="account-drawer-kicker">HHDM ACCOUNT</span>
+          <h2 id="account-drawer-title">Cài đặt</h2>
+          <p class="account-drawer-greeting" id="account-drawer-greeting">Xin chào, <?= $escape($user['full_name'] ?? 'bạn') ?></p>
+        </div>
       </div>
       <button id="account-close" type="button" aria-label="Đóng menu tài khoản">×</button>
     </div>
-    <nav class="account-drawer-nav" aria-label="Menu tài khoản">
-      <a class="account-drawer-link" href="index.php?page=profile"><span>Tài khoản của tôi</span><small>Thông tin cá nhân</small></a>
-      <form method="post" action="index.php?page=logout" class="account-drawer-logout">
-        <input type="hidden" name="csrf_token" value="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
-        <button type="submit" class="account-drawer-link account-drawer-button">
-          <span>Đăng xuất</span>
-          <small>Đăng xuất tài khoản</small>
-        </button>
-      </form>
-    </nav>
+    <div class="account-drawer-panel is-active" id="account-panel-main" data-panel="main">
+      <nav class="account-drawer-nav" aria-label="Menu tài khoản">
+        <button class="account-drawer-link account-drawer-nav-btn" type="button" data-account-target="privacy"><span>Quyền riêng tư và tài khoản</span><small>Thông tin cá nhân, đổi mật khẩu</small></button>
+        <form method="post" action="index.php?page=logout" class="account-drawer-logout">
+          <input type="hidden" name="csrf_token" value="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
+          <button type="submit" class="account-drawer-link account-drawer-button"><span>Đăng xuất</span><small>Đăng xuất tài khoản</small></button>
+        </form>
+      </nav>
+    </div>
+    <div class="account-drawer-panel" id="account-panel-privacy" data-panel="privacy" hidden>
+      <nav class="account-drawer-nav" aria-label="Quyền riêng tư và tài khoản">
+        <a class="account-drawer-link" href="index.php?page=profile"><span>Thông tin cá nhân</span><small>Xem thông tin hồ sơ</small></a>
+        <a class="account-drawer-link" href="index.php?page=rpassword"><span>Đổi mật khẩu</span><small>Cập nhật mật khẩu đăng nhập</small></a>
+      </nav>
+    </div>
   </aside>
   <?php endif; ?>
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="assets/js/home.js?v=hero-speed-3500" defer></script>
+<script src="assets/js/home.js?v=account-settings-drawer" defer></script>
 </body>
 </html>

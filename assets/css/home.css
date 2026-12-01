@@ -216,11 +216,35 @@ button {
 .account-drawer-head {
     padding-bottom: 20px;
 }
+.account-drawer-head-copy {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+.account-drawer-back {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.account-drawer-back:hover {
+    border-color: var(--olive);
+    color: var(--olive);
+}
 .account-drawer-greeting {
     margin: 10px 0 0;
     color: var(--muted);
     font-size: 11px;
     line-height: 1.5;
+}
+.account-drawer-panel[hidden] {
+    display: none;
 }
 .account-drawer-nav {
     display: flex;
@@ -242,6 +266,7 @@ button {
     background: transparent;
     color: var(--text);
     text-align: left;
+    text-decoration: none;
     cursor: pointer;
     font-family: var(--sans);
 }
@@ -264,6 +289,9 @@ button {
 .account-drawer-button span,
 .account-drawer-button:hover span {
     color: var(--red);
+}
+.account-settings-icon svg {
+    display: block;
 }
 .main-nav {
     min-height: 43px;
@@ -1305,7 +1333,6 @@ button {
 }
 .cart-head button:hover {
     background: #f0eee9;
-    transform: rotate(90deg);
 }
 .cart-items {
     flex: 1;
