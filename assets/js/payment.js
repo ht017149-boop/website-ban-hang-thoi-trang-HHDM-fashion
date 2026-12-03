@@ -10,6 +10,12 @@
     const referenceLabel = document.getElementById("payment-reference");
     const feedback = document.getElementById("payment-feedback");
     const checkoutForm = document.getElementById("checkout-details");
+    const addressSearch = document.getElementById("address-search");
+    const addressValue = document.getElementById("checkout-address-value");
+    const addressVerified = document.getElementById("address-verified");
+    const suggestions = document.getElementById("address-suggestions");
+    const selectedPlace = document.getElementById("selected-place");
+    const checkoutMap = document.getElementById("checkout-map");
     const paymentDetails = document.getElementById("payment-details");
     const paymentNote = document.getElementById("payment-note");
     const orderCreatedNotice = document.getElementById("order-created-notice");
@@ -26,6 +32,110 @@
     let baseSubtotal = 0;
     let onCreated;
     let creatingOrder = false;
+    let selectedAddress = "";
+    let searchTimer;
+    let searchController;
+
+    function clearAddressSelection() {
+        selectedAddress = "";
+        addressValue.value = "";
+        addressVerified.value = "";
+        selectedPlace.hidden = true;
+        selectedPlace.textContent = "";
+        checkoutMap.hidden = true;
+        checkoutMap.removeAttribute("src");
+    }
+
+    function placeAddress(properties) {
+        const houseNumber = properties.housenumber || properties.house_number || properties.addr_housenumber;
+        const parts = [houseNumber, properties.name, properties.street, properties.district, properties.suburb, properties.city, properties.county, properties.state, properties.postcode, properties.country]
+            .map((part) => String(part || "").trim())
+            .filter((part, index, all) => part && all.indexOf(part) === index);
+        return parts.join(", ");
+    }
+
+    function showAddressSuggestions(features) {
+        suggestions.replaceChildren();
+        if (!features.length) {
+            const empty = document.createElement("div");
+            empty.className = "address-suggestion-empty";
+            empty.textContent = "Không tìm thấy địa điểm. Thử nhập thêm tên phường, quận hoặc thành phố.";
+            suggestions.append(empty);
+            suggestions.hidden = false;
+            return;
+        }
+        features.forEach((feature) => {
+            const fullAddress = placeAddress(feature.properties || {});
+            const coordinates = feature.geometry?.coordinates;
+            if (!fullAddress || !Array.isArray(coordinates) || coordinates.length < 2) return;
+            const option = document.createElement("button");
+            option.type = "button";
+            option.className = "address-suggestion";
+            option.setAttribute("role", "option");
+            option.textContent = fullAddress;
+            option.addEventListener("click", () => {
+                selectedAddress = fullAddress;
+                addressSearch.value = fullAddress;
+                addressValue.value = "";
+                addressVerified.value = "1";
+                selectedPlace.textContent = `Đã chọn trên bản đồ: ${fullAddress}`;
+                selectedPlace.hidden = false;
+                suggestions.hidden = true;
+                const [lon, lat] = coordinates.map(Number);
+                const pad = 0.004;
+                const bounds = `${lon - pad},${lat - pad},${lon + pad},${lat + pad}`;
+                checkoutMap.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bounds)}&layer=mapnik&marker=${encodeURIComponent(`${lat},${lon}`)}`;
+                checkoutMap.hidden = false;
+                updateAddressValue();
+            });
+            suggestions.append(option);
+        });
+        suggestions.hidden = !suggestions.childElementCount;
+    }
+
+    async function findAddress(query) {
+        searchController?.abort();
+        searchController = new AbortController();
+        try {
+            const endpoint = new URL("https://photon.komoot.io/api/");
+            endpoint.searchParams.set("q", query);
+            endpoint.searchParams.set("limit", "6");
+            endpoint.searchParams.set("lang", "default");
+            endpoint.searchParams.set("lat", "16.0");
+            endpoint.searchParams.set("lon", "106.0");
+            const response = await fetch(endpoint, { signal: searchController.signal, headers: { Accept: "application/json" } });
+            if (!response.ok) throw new Error("Không thể tải gợi ý địa chỉ.");
+            const result = await response.json();
+            showAddressSuggestions(Array.isArray(result.features) ? result.features : []);
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            suggestions.replaceChildren();
+            const message = document.createElement("div");
+            message.className = "address-suggestion-empty";
+            message.textContent = "Không tải được gợi ý. Kiểm tra kết nối rồi thử lại.";
+            suggestions.append(message);
+            suggestions.hidden = false;
+        }
+    }
+
+    function updateAddressValue() {
+        addressValue.value = selectedAddress;
+    }
+
+    addressSearch.addEventListener("input", () => {
+        addressSearch.setCustomValidity("");
+        clearAddressSelection();
+        window.clearTimeout(searchTimer);
+        const query = addressSearch.value.trim();
+        if (query.length < 3) {
+            suggestions.hidden = true;
+            return;
+        }
+        searchTimer = window.setTimeout(() => findAddress(query), 300);
+    });
+    document.addEventListener("click", (event) => {
+        if (!event.target.closest("#checkout-location")) suggestions.hidden = true;
+    });
 
     function resetDiscountPreview() {
         if (paymentBreakdown) paymentBreakdown.hidden = true;
@@ -138,6 +248,8 @@
         if (!pendingItems.length) return;
         onCreated = afterCreate;
         checkoutForm.reset();
+        clearAddressSelection();
+        suggestions.hidden = true;
         checkoutForm.elements.recipient.value = document.body.dataset.userName || "";
         checkoutForm.hidden = false;
         checkoutForm.querySelector("button[type=submit]").disabled = false;
@@ -166,6 +278,13 @@
 
     checkoutForm.addEventListener("submit", async (event) => {
         event.preventDefault();
+        updateAddressValue();
+        if (!selectedAddress) {
+            addressSearch.setCustomValidity("Hãy chọn một địa chỉ từ danh sách gợi ý trên bản đồ.");
+            addressSearch.reportValidity();
+            return;
+        }
+        addressSearch.setCustomValidity("");
         if (creatingOrder || !checkoutForm.reportValidity()) return;
         creatingOrder = true;
         const submitButton = checkoutForm.querySelector("button[type=submit]");
@@ -182,6 +301,7 @@
                         recipient: form.get("recipient"),
                         phone: form.get("phone"),
                         address: form.get("address"),
+                        address_verified: form.get("address_verified"),
                         voucher_code: form.get("voucher_code"),
                         payment_method: form.get("payment_method"),
                     },

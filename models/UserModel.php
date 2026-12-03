@@ -101,6 +101,54 @@ class UserModel extends BaseModel
             ->fetch();
     }
 
+    public function getDashboardAnalytics(): array
+    {
+        $latestOrders = $this->pdo->query(
+            "SELECT o.order_id, o.recipient_name, o.total_amount, o.status, o.order_date,
+                    u.full_name AS customer_name
+             FROM orders o
+             LEFT JOIN users u ON u.user_id = o.user_id
+             ORDER BY o.order_date DESC, o.order_id DESC
+             LIMIT 6"
+        )->fetchAll();
+
+        $bestSellingProducts = $this->pdo->query(
+            "SELECT p.product_id, p.product_name, COALESCE(SUM(oi.quantity), 0) AS units_sold,
+                    COALESCE(SUM(oi.subtotal), 0) AS revenue
+             FROM order_items oi
+             INNER JOIN orders o ON o.order_id = oi.order_id AND o.status = 'completed'
+             INNER JOIN products p ON p.product_id = oi.product_id
+             GROUP BY p.product_id, p.product_name
+             ORDER BY units_sold DESC, revenue DESC, p.product_name ASC
+             LIMIT 5"
+        )->fetchAll();
+
+        $revenue = [];
+        foreach ([
+            'day' => "SELECT DATE(order_date) AS period, SUM(total_amount) AS amount FROM orders WHERE status = 'completed' AND order_date >= CURRENT_DATE - INTERVAL 6 DAY GROUP BY DATE(order_date) ORDER BY period ASC",
+            'month' => "SELECT DATE_FORMAT(order_date, '%Y-%m') AS period, SUM(total_amount) AS amount FROM orders WHERE status = 'completed' AND order_date >= DATE_FORMAT(CURRENT_DATE - INTERVAL 5 MONTH, '%Y-%m-01') GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY period ASC",
+            'year' => "SELECT YEAR(order_date) AS period, SUM(total_amount) AS amount FROM orders WHERE status = 'completed' AND order_date >= MAKEDATE(YEAR(CURRENT_DATE) - 4, 1) GROUP BY YEAR(order_date) ORDER BY period ASC",
+        ] as $range => $sql) {
+            $revenue[$range] = $this->pdo->query($sql)->fetchAll();
+        }
+
+        $lowStock = $this->pdo->query(
+            "SELECT p.product_id, p.product_name, pv.size, pv.stock_quantity
+             FROM product_variants pv
+             INNER JOIN products p ON p.product_id = pv.product_id
+             WHERE pv.status = 'active' AND p.status = 'active' AND pv.stock_quantity <= 5
+             ORDER BY pv.stock_quantity ASC, p.product_name ASC, pv.size ASC
+             LIMIT 10"
+        )->fetchAll();
+
+        return [
+            'latest_orders' => $latestOrders,
+            'best_selling_products' => $bestSellingProducts,
+            'revenue' => $revenue,
+            'low_stock' => $lowStock,
+        ];
+    }
+
     public function countAdmins(): int
     {
         return (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();

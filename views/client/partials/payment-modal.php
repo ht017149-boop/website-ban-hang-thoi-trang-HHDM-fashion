@@ -9,7 +9,18 @@
       <form class="checkout-details" id="checkout-details">
         <label>Người nhận<input name="recipient" maxlength="150" autocomplete="name" required></label>
         <label>Số điện thoại<input name="phone" type="tel" maxlength="20" autocomplete="tel" pattern="[0-9+(). -]{8,20}" required></label>
-        <label class="checkout-address">Địa chỉ giao hàng<textarea name="address" maxlength="500" rows="2" autocomplete="street-address" required></textarea></label>
+        <fieldset class="checkout-address checkout-location" id="checkout-location">
+          <legend>ĐỊA CHỈ NHẬN HÀNG</legend>
+          <p class="location-hint">Nhập số nhà, tên đường, ngõ/hẻm hoặc khu vực. Chọn gợi ý địa chỉ chính xác để xem vị trí trên bản đồ.</p>
+          <label class="location-search-label">Tìm địa chỉ chi tiết
+            <input id="address-search" type="search" autocomplete="street-address" placeholder="Ví dụ: 12 ngõ 45 Nguyễn Trãi, Thanh Xuân, Hà Nội" aria-autocomplete="list" aria-controls="address-suggestions" required>
+          </label>
+          <div class="address-suggestions" id="address-suggestions" role="listbox" hidden></div>
+          <div class="selected-place" id="selected-place" hidden></div>
+          <iframe class="checkout-map" id="checkout-map" title="Bản đồ địa chỉ nhận hàng" loading="lazy" hidden></iframe>
+          <input type="hidden" name="address" id="checkout-address-value">
+          <input type="hidden" name="address_verified" id="address-verified" value="">
+        </fieldset>
         <div class="checkout-address checkout-voucher-field">
           <label for="checkout-voucher-input">Mã giảm giá / Voucher (nếu có)</label>
           <div class="checkout-voucher-row">
@@ -42,4 +53,4 @@
     <div class="payment-qr-wrap" id="payment-qr-wrap" hidden><img class="payment-qr" id="payment-qr" alt="Mã QR thanh toán payOS" loading="eager"><span>Quét mã bằng ứng dụng ngân hàng để thanh toán trực tiếp</span></div>
   </section>
 </div>
-<script src="assets/js/payment.js?v=20261201-coupons" defer></script>
+<script src="assets/js/payment.js?v=20261201-payment-updates" defer></script>
