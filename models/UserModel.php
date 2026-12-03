@@ -51,7 +51,7 @@ class UserModel extends BaseModel
     public function findById(int $userId): ?array
     {
         $statement = $this->pdo->prepare(
-            "SELECT user_id, full_name, email, phone, role FROM users WHERE user_id = :user_id LIMIT 1",
+            "SELECT user_id, full_name, email, phone, address, role FROM users WHERE user_id = :user_id LIMIT 1",
         );
         $statement->execute(["user_id" => $userId]);
         $user = $statement->fetch();
@@ -116,6 +116,21 @@ class UserModel extends BaseModel
     {
         $statement = $this->pdo->prepare("DELETE FROM users WHERE user_id = :user_id");
         $statement->execute(["user_id" => $userId]);
+    }
+
+    public function updateProfile(int $userId, string $fullName, string $email, string $phone, string $address): void
+    {
+        $statement = $this->pdo->prepare(
+            "UPDATE users SET full_name = :full_name, email = :email, phone = :phone, address = :address " .
+                "WHERE user_id = :user_id",
+        );
+        $statement->execute([
+            "full_name" => trim($fullName),
+            "email" => mb_strtolower(trim($email)),
+            "phone" => trim($phone) !== "" ? trim($phone) : null,
+            "address" => trim($address) !== "" ? trim($address) : null,
+            "user_id" => $userId,
+        ]);
     }
 
     public function updatePasswordHash(int $userId, string $password): void
