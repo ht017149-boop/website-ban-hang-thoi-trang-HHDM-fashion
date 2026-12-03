@@ -3,85 +3,274 @@ $escapeOrder = static fn($value): string => htmlspecialchars((string) $value, EN
 $orderMoney = static fn($value): string => number_format((float) $value, 0, ',', '.') . ' ₫';
 $orderDate = static fn($value): string => $value ? date('d/m/Y', strtotime((string) $value)) : '—';
 $orderDateTime = static fn($value): string => $value ? date('d/m/Y H:i', strtotime((string) $value)) : '—';
-$orderStatus = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nhận', 'shipping' => 'Đang giao', 'completed' => 'Đã giao', 'cancelled' => 'Đã hủy'];
+$orderStatusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận', 'shipping' => 'Đang giao', 'completed' => 'Hoàn thành', 'cancelled' => 'Hủy đơn'];
 $orderCounts = array_count_values(array_column($orders, 'status'));
 ?>
 <style>
-.orders-intro{margin:-10px 0 20px;color:#73776f;font-size:12px}.order-tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.order-tools input,.order-tools select{height:38px;min-width:190px;border:1px solid #dedfd8;background:#fff;padding:0 10px}.order-counts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.order-counts span{background:#f0f2ed;border-radius:20px;padding:6px 10px;font-size:10px}.order-card{background:#fff;border:1px solid #e8e9e3;border-radius:5px;padding:18px;margin:12px 0}.order-card-head{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid #eee;padding-bottom:12px}.order-card h2{font-size:15px;margin:0}.order-meta{color:#777;font-size:11px;line-height:1.7}.order-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.order-items{font-size:11px;line-height:1.8}.order-action{display:flex;gap:8px;align-items:end;flex-wrap:wrap;padding-top:12px;border-top:1px solid #eee}.order-action label{display:grid;gap:5px;font-size:10px;color:#686c62}.order-action input{height:35px;border:1px solid #dedfd8;padding:0 9px;font:11px Arial}.order-badge{padding:6px 9px;border-radius:20px;background:#f0f2ed;color:#59654d;font-size:10px;font-weight:700}.order-voucher{margin-top:10px;color:#85620d;font-size:11px}@media(max-width:600px){.order-fields{grid-template-columns:1fr}}
+.orders-intro{margin:-10px 0 20px;color:#73776f;font-size:12px}
+.order-tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.order-detail-overlay[hidden]{display:none}
+.order-detail-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:#20231f66}
+.order-detail-dialog{width:min(630px,100%);max-height:90vh;overflow-y:auto;border-radius:8px;background:#fff;padding:22px 18px;color:#2d3445;box-shadow:0 18px 55px #15151530}
+.order-detail-header{display:flex;align-items:flex-start;gap:13px;padding-bottom:18px;border-bottom:1px solid #eceef2}
+.order-detail-icon{display:grid;width:46px;height:46px;flex:none;place-items:center;border-radius:12px;background:#fff0e8;color:#fa7139}
+.order-detail-heading{min-width:0;flex:1}
+.order-detail-heading h2{margin:0;font-size:18px;font-weight:700}
+.order-detail-heading p{margin:6px 0 0;color:#9298a6;font-size:11px}
+.order-detail-close{border:0;background:transparent;padding:4px;color:#9298a6;font-size:23px;line-height:1;cursor:pointer}
+.order-detail-section{padding:18px 0;border-bottom:1px solid #eceef2}
+.order-detail-section-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.order-detail-section-heading h3{margin:0;font-size:13px}
+.order-detail-section-heading span{color:#a1a7b3;font-size:9px;font-weight:700;letter-spacing:.08em}
+.order-customer-info{display:flex;align-items:flex-start;gap:13px}
+.order-detail-avatar{display:grid;width:46px;height:46px;flex:none;place-items:center;border-radius:50%;background:#fbf0e9;color:#b57756;font-size:12px;font-weight:700}
+.order-customer-info strong,.order-detail-product strong{display:block;color:#434b5d;font-size:12px}
+.order-customer-info p,.order-detail-product p{margin:5px 0 0;color:#8991a1;font-size:10px;line-height:1.7}
+.order-detail-product-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:8px 0}
+.order-detail-product-row>strong{flex:none;color:#41495a;font-size:11px}
+.order-detail-total{display:flex;align-items:center;justify-content:space-between;padding-top:16px;color:#8b92a1;font-size:12px}
+.order-detail-total strong{color:#ed713d;font-size:16px}
+body.order-detail-open{overflow:hidden}
+.orders-panel{background:#fff;border:1px solid #e8e9e3;border-radius:5px;overflow:hidden}
+.orders-heading{padding:22px 22px 12px}
+.orders-heading h2{display:flex;align-items:center;gap:9px;margin:0;font-size:16px}
+.orders-total{padding:4px 8px;border-radius:5px;background:#f2f1f5;color:#777;font:11px 'DM Sans',Arial,sans-serif}
+.orders-tabs{display:flex;gap:24px;padding:0 22px;border-bottom:1px solid #ececf0;overflow-x:auto}
+.orders-tabs button{position:relative;flex:none;border:0;background:none;padding:14px 0;color:#777;font:12px 'DM Sans',Arial,sans-serif;cursor:pointer}
+.orders-tabs button.active{color:#bc825b;font-weight:700}
+.orders-tabs button.active:after{position:absolute;right:0;bottom:-1px;left:0;height:2px;background:#bc825b;content:''}
+.orders-tabs em{margin-left:5px;border-radius:4px;background:#f1f0f3;padding:3px 6px;color:#777;font-size:10px;font-style:normal}
+.orders-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 22px}
+.orders-search{width:min(490px,100%);height:40px;border:1px solid #e2e2e7;border-radius:6px;padding:0 13px 0 38px;font:12px 'DM Sans',Arial,sans-serif}
+.orders-filter-label{color:#777;font-size:11px}
+.orders-table-wrap{overflow-x:auto}
+table.orders-table{width:100%;min-width:850px;border-collapse:collapse;text-align:left}
+table.orders-table th{background:#f8f8fa;color:#85858d;font-size:9px;letter-spacing:.07em;padding:13px 14px}
+table.orders-table td{height:72px;padding:10px 14px;border-bottom:1px solid #f0f0f2;font-size:11px;vertical-align:middle}
+table.orders-table tbody tr:last-child td{border-bottom:0}
+.order-code{color:#b77d56;font-weight:700}
+.order-sub{display:block;margin-top:5px;color:#96969d;font-size:10px;font-weight:400}
+.order-customer{font-weight:700}
+.order-avatar{display:inline-flex;width:34px;height:34px;align-items:center;justify-content:center;float:left;margin-right:10px;border-radius:50%;background:#f6eee7;color:#9e785c;font-size:10px}
+.order-product{max-width:185px;font-weight:600;line-height:1.5}
+.payment-tag,.status-tag{display:inline-block;border:0;border-radius:4px;padding:5px 8px;background:#f2f2f4;color:#666;font-size:10px;font-weight:700;white-space:nowrap}
+.order-meta{color:#777;font-size:11px;line-height:1.7}
+.order-status-form{margin:0}
+.order-status-select{max-width:145px;border:0;border-radius:4px;padding:7px 8px;background:#f2f2f4;color:#555;font:700 10px 'DM Sans',Arial,sans-serif;cursor:pointer}
+.order-status-select:focus{outline:2px solid #dce5d5}
+.payment-paid,.status-completed{background:#edf6f1;color:#40866c}
+.payment-pending,.status-pending{background:#fbf4e8;color:#a78344}
+.payment-refunded,.status-cancelled{background:#f6eeee;color:#966e6e}
+.status-shipping{background:#edf5f9;color:#51809a}
+.status-confirmed{background:#eef0fa;color:#6674a4}
+.order-detail-btn{border:1px solid #e5e5e8;border-radius:5px;background:#fff;padding:8px 11px;color:#62626a;font:11px 'DM Sans',Arial,sans-serif;cursor:pointer}
+.order-detail-btn:hover{border-color:#b8b8bf}
+.orders-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;border-top:1px solid #f0f0f2;color:#888;font-size:10px}
+.orders-pagination{display:flex;align-items:center;gap:7px}
+.orders-pagination button,.orders-pagination span{display:inline-flex;min-width:30px;height:30px;align-items:center;justify-content:center;border:1px solid transparent;border-radius:5px;background:#fff;color:#666;font:11px 'DM Sans',Arial,sans-serif}
+.orders-pagination button{cursor:pointer}
+.orders-pagination button:disabled{opacity:.4;cursor:default}
+.orders-pagination .current{border-color:#eadfd5;background:#fbf6f1;color:#9d7151}
+.orders-page-list{display:flex;gap:6px}
+.order-row[hidden]{display:none}
+@media(max-width:700px){.order-fields{grid-template-columns:1fr}.orders-toolbar,.orders-footer{align-items:flex-start;flex-direction:column}.orders-heading{padding:18px}.orders-tabs{gap:18px;padding:0 18px}.orders-toolbar,.orders-footer{padding:13px 18px}}
 </style>
 <span class="eyebrow">VẬN HÀNH CỬA HÀNG</span>
-<h1 class="page-title"><?= $showArchivedOrders ? 'Đơn hàng đã lưu trữ' : 'Đơn hàng &amp; vận chuyển' ?></h1>
-<p class="orders-intro">Theo dõi đơn hàng và vận chuyển. Đơn đã giao hoặc đã hủy có thể lưu trữ để gọn danh sách, lịch sử vẫn được giữ và có thể khôi phục.</p>
+<h1 class="page-title"><?= $showArchivedOrders ? 'Đơn hàng đã lưu trữ' : 'Đơn hàng' ?></h1>
+<p class="orders-intro">Theo dõi trạng thái đơn hàng và giao dịch của khách hàng.</p>
 <div class="order-tools"><a class="button" href="index.php?page=admin-orders">ĐƠN ĐANG HIỂN THỊ</a><a class="button" href="index.php?page=admin-orders&amp;archived=1">ĐƠN ĐÃ LƯU TRỮ</a></div>
-<div class="order-counts"><span>Chờ thanh toán: <?= (int) ($orderCounts['pending'] ?? 0) ?></span><span>Chờ xử lý: <?= (int) ($orderCounts['confirmed'] ?? 0) ?></span><span>Đang giao: <?= (int) ($orderCounts['shipping'] ?? 0) ?></span><span>Đã giao: <?= (int) ($orderCounts['completed'] ?? 0) ?></span><span>Đã hủy: <?= (int) ($orderCounts['cancelled'] ?? 0) ?></span></div>
-<div class="order-tools"><input id="order-search" type="search" placeholder="Tìm mã đơn, khách, email, mã vận đơn"><select id="order-filter"><option value="all">Tất cả trạng thái</option><?php foreach ($orderStatus as $statusKey => $statusLabel): ?><option value="<?= $escapeOrder($statusKey) ?>"><?= $escapeOrder($statusLabel) ?></option><?php endforeach; ?></select><span id="order-visible-count" class="order-meta"></span></div>
 <?php if (!$orders): ?><section class="panel"><div class="empty"><?= $showArchivedOrders ? 'Chưa có đơn nào được lưu trữ.' : 'Chưa có đơn hàng.' ?></div></section><?php endif; ?>
-<?php foreach ($orders as $order): ?>
-<?php $searchText = implode(' ', [$order['order_id'], $order['full_name'], $order['email'], $order['recipient_name'], $order['recipient_phone'], $order['tracking_number'] ?? '', implode(' ', array_column($order['items'], 'product_name'))]); ?>
-<article class="order-card" data-status="<?= $escapeOrder($order['status']) ?>" data-search="<?= $escapeOrder($searchText) ?>">
-  <div class="order-card-head">
-    <div>
-      <h2>Đơn #<?= (int) $order['order_id'] ?> · <?= $orderMoney($order['total_amount']) ?></h2>
-      <div class="order-meta">
-        <strong>Người đặt:</strong> <?= $escapeOrder($order['full_name']) ?> · <?= $escapeOrder($order['email']) ?><br>
-        <strong>Ngày giờ đặt:</strong> <?= $escapeOrder($orderDateTime($order['order_date'])) ?>
-      </div>
-    </div>
-    <span class="order-badge"><?= $escapeOrder($orderStatus[$order['status']] ?? $order['status']) ?></span>
-  </div>
-  <?php if (!empty($order['archived_at'])): ?><div class="order-meta">Đã lưu trữ lúc <?= $escapeOrder($orderDateTime($order['archived_at'])) ?></div><?php endif; ?>
-  <div class="order-fields">
-    <div class="order-meta">
-      <strong>NGƯỜI MUA / NHẬN HÀNG</strong><br>
-      <?= $escapeOrder($order['recipient_name']) ?> · <?= $escapeOrder($order['recipient_phone']) ?><br>
-      <strong>THANH TOÁN</strong><br><?= ($order['payment_method'] ?? '') === 'cod' ? (!empty($order['cod_collected_at']) ? 'COD · đã thu lúc ' . $escapeOrder($orderDateTime($order['cod_collected_at'])) : 'COD · thu khi giao hàng') : (($order['payment_status'] ?? '') === 'paid' ? 'Chuyển khoản · đã thanh toán' : (($order['payment_status'] ?? '') === 'cancelled' ? 'Chuyển khoản · link đã hủy' : 'Chuyển khoản · chờ thanh toán')) ?><br>
-      <strong>ĐỊA CHỈ GIAO HÀNG</strong><br><?= nl2br($escapeOrder($order['shipping_address'])) ?>
-    </div>
-    <div class="order-meta">
-      <strong>HẸN GIAO</strong><br><?= $orderDate($order['expected_delivery_from']) ?> – <?= $orderDate($order['expected_delivery_to']) ?><br>
-      <strong>VẬN CHUYỂN</strong><br><?= $escapeOrder($order['shipping_company'] ?: 'Chưa nhập hãng') ?> · <?= $escapeOrder($order['tracking_number'] ?: 'Chưa có mã vận đơn') ?>
-    </div>
-  </div>
-  <?php if ($order['status'] === 'shipping' || $order['status'] === 'completed'): ?>
-    <div class="order-meta"><strong>XÁC NHẬN BÀN GIAO HÃNG:</strong>
-      <?= !empty($order['shipped_at']) ? 'Đã xác nhận lúc ' . $escapeOrder($orderDateTime($order['shipped_at'])) : 'Chưa có thời điểm xác nhận' ?>
-    </div>
-  <?php endif; ?>
-  <?php if (($order['cancel_request_status'] ?? '') === 'requested'): ?>
-    <section class="order-voucher"><strong>KHÁCH YÊU CẦU HỦY</strong><br>
-      Lý do: <?= $escapeOrder($order['cancel_reason'] ?? '') ?> · Gửi lúc <?= $escapeOrder($orderDateTime($order['cancel_requested_at'] ?? null)) ?>
-      <form class="order-action" method="post" action="index.php?page=admin-orders">
-        <input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>"><input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>"><input type="hidden" name="action" value="review_cancellation">
-        <label>Ghi chú xử lý<input name="admin_note" maxlength="500" placeholder="Lý do từ chối hoặc ghi chú hoàn tiền"></label>
-        <button class="button" type="submit" name="decision" value="approve">DUYỆT HỦY &amp; HOÀN TỒN</button>
-        <button class="button" type="submit" name="decision" value="reject">TỪ CHỐI YÊU CẦU</button>
-      </form>
-    </section>
-  <?php elseif (($order['cancel_request_status'] ?? '') === 'rejected'): ?>
-    <div class="order-meta">Yêu cầu hủy bị từ chối: <?= $escapeOrder($order['cancel_admin_note'] ?? '') ?></div>
-  <?php elseif (($order['cancel_request_status'] ?? '') === 'admin_cancelled'): ?>
-    <div class="order-meta">Đơn đã được admin hủy. Lý do: <?= $escapeOrder($order['cancel_reason'] ?? '') ?></div>
-  <?php endif; ?>
-  <?php if (in_array($order['status'], ['pending', 'confirmed'], true) && ($order['cancel_request_status'] ?? 'none') !== 'requested'): ?>
-    <form class="order-action" method="post" action="index.php?page=admin-orders"><input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>"><input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>"><input type="hidden" name="action" value="cancel_order"><label>Lý do admin hủy<input name="cancel_reason" maxlength="500" placeholder="Nhập lý do hủy đơn" required></label><button class="button" type="submit">HỦY ĐƠN &amp; HOÀN TỒN</button></form>
-  <?php endif; ?>
-  <?php if (($order['refund_status'] ?? '') === 'pending'): ?>
-    <form class="order-action" method="post" action="index.php?page=admin-orders"><input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>"><input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>"><input type="hidden" name="action" value="mark_refunded"><label>Mã giao dịch / ghi chú hoàn tiền<input name="refund_note" maxlength="500" placeholder="Nhập mã giao dịch hoàn tiền" required></label><button class="button" type="submit">GHI NHẬN ĐÃ HOÀN TIỀN</button></form>
-  <?php elseif (($order['refund_status'] ?? '') === 'refunded'): ?>
-    <div class="order-meta">Đã ghi nhận hoàn tiền: <?= $escapeOrder($order['refund_note'] ?? '') ?></div>
-  <?php endif; ?>
-  <div class="order-items"><strong>SẢN PHẨM ĐÃ ĐẶT</strong><br>
-    <?php foreach ($order['items'] as $item): ?>
-      • <?= $escapeOrder($item['product_name']) ?> / Size <?= $escapeOrder($item['size']) ?> × <?= (int) $item['quantity'] ?> — <?= $orderMoney($item['subtotal']) ?><br>
+<?php if ($orders): ?>
+<section class="orders-panel">
+  <div class="orders-heading"><h2>Danh sách đơn hàng <span class="orders-total"><?= count($orders) ?></span></h2><div class="order-meta">Quản lý trạng thái đơn và giao dịch của khách hàng.</div></div>
+  <nav class="orders-tabs" id="order-tabs" aria-label="Lọc đơn hàng">
+    <button class="active" type="button" data-status="all">Tất cả đơn <em><?= count($orders) ?></em></button>
+    <?php foreach ($orderStatusLabels as $statusKey => $statusLabel): ?>
+      <button type="button" data-status="<?= $escapeOrder($statusKey) ?>"><?= $escapeOrder($statusLabel) ?> <em><?= (int) ($orderCounts[$statusKey] ?? 0) ?></em></button>
     <?php endforeach; ?>
-  </div>
-  <?php if (!empty($order['note'])): ?><div class="order-voucher"><?= $escapeOrder($order['note']) ?></div><?php endif; ?>
-  <?php if ($order['vouchers']): ?><div class="order-voucher">Voucher giao trễ đã phát: <?php foreach ($order['vouchers'] as $voucher): ?><?= $escapeOrder($voucher['code']) ?> cho <?= $escapeOrder($voucher['product_name']) ?> · <?= (int) $voucher['discount_percent'] ?>% &nbsp;<?php endforeach; ?></div><?php endif; ?>
-  <?php if ($order['status'] === 'confirmed'): ?><form class="order-action" method="post" action="index.php?page=admin-orders"><input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>"><input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>"><input type="hidden" name="status" value="shipping"><label>Đơn vị vận chuyển<input name="shipping_company" maxlength="100" placeholder="Ví dụ: GHN, GHTK" required></label><label>Mã vận đơn<input name="tracking_number" maxlength="100" placeholder="Mã vận đơn" required></label><button class="button" type="submit">XÁC NHẬN ĐÃ BÀN GIAO</button></form>
-  <?php elseif ($order['status'] === 'shipping'): ?><form class="order-action" method="post" action="index.php?page=admin-orders"><input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>"><input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>"><input type="hidden" name="status" value="completed"><button class="button" type="submit"><?= ($order['payment_method'] ?? '') === 'cod' ? 'XÁC NHẬN ĐÃ GIAO &amp; THU COD' : 'XÁC NHẬN ĐÃ GIAO' ?></button></form><?php endif; ?>
-  <?php if (in_array($order['status'], ['cancelled', 'completed'], true)): ?><form class="order-action" method="post" action="index.php?page=admin-orders"><input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>"><input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>"><input type="hidden" name="action" value="<?= !empty($order['archived_at']) ? 'restore_order' : 'archive_order' ?>"><button class="button" type="submit"><?= !empty($order['archived_at']) ? 'KHÔI PHỤC ĐƠN' : 'LƯU TRỮ ĐƠN' ?></button></form><?php endif; ?>
-</article>
+  </nav>
+  <div class="orders-toolbar"><input class="orders-search" id="order-search" type="search" placeholder="Tìm mã đơn, khách hàng, số điện thoại..."><span class="orders-filter-label">Trạng thái đơn</span></div>
+  <div class="orders-table-wrap"><table class="orders-table">
+    <thead><tr><th>MÃ ĐƠN HÀNG</th><th>KHÁCH HÀNG</th><th>SẢN PHẨM</th><th>TỔNG TIỀN</th><th>THANH TOÁN</th><th>TRẠNG THÁI</th><th></th></tr></thead>
+    <tbody id="orders-table-body">
+    <?php foreach ($orders as $order): ?>
+      <?php
+        $paymentPaid = ($order['payment_status'] ?? '') === 'paid' || (($order['payment_method'] ?? '') === 'cod' && !empty($order['cod_collected_at']));
+        $paymentRefunded = ($order['refund_status'] ?? '') === 'refunded' || ($order['payment_status'] ?? '') === 'refunded';
+        $paymentLabel = $paymentRefunded ? 'Đã hoàn tiền' : ($paymentPaid ? 'Đã thanh toán' : (($order['payment_method'] ?? '') === 'cod' ? 'Chưa thanh toán' : 'Chờ thanh toán'));
+        $paymentMethodLabel = ($order['payment_method'] ?? '') === 'cod' ? 'COD' : 'Chuyển khoản';
+        $productNames = array_column($order['items'], 'product_name');
+        $productSummary = $productNames ? $productNames[0] : 'Không có sản phẩm';
+        if (count($productNames) > 1) $productSummary .= ' (+' . (count($productNames) - 1) . ')';
+        $initials = implode('', array_map(static fn($part): string => mb_substr($part, 0, 1, 'UTF-8'), array_slice(preg_split('/\s+/u', trim((string) $order['full_name'])) ?: [], -2)));
+      ?>
+      <tr class="order-row" data-order-id="<?= (int) $order['order_id'] ?>" data-status="<?= $escapeOrder($order['status']) ?>" data-search="<?= $escapeOrder(implode(' ', [$order['order_id'], $order['full_name'], $order['email'], $order['recipient_name'], $order['recipient_phone'], $order['tracking_number'] ?? '', implode(' ', $productNames)])) ?>">
+        <td><span class="order-code">HT-<?= date('Ymd', strtotime((string) $order['order_date'])) ?>-<?= str_pad((string) $order['order_id'], 3, '0', STR_PAD_LEFT) ?></span><span class="order-sub"><?= $escapeOrder($orderDate($order['order_date'])) ?></span></td>
+        <td><span class="order-avatar"><?= $escapeOrder($initials ?: 'KH') ?></span><span class="order-customer"><?= $escapeOrder($order['full_name']) ?></span><span class="order-sub"><?= $escapeOrder($order['recipient_phone']) ?></span></td>
+        <td><div class="order-product"><?= $escapeOrder($productSummary) ?></div><span class="order-sub"><?= count($order['items']) ?> sản phẩm</span></td>
+        <td><strong><?= $orderMoney($order['total_amount']) ?></strong></td>
+        <td><span class="payment-tag <?= $paymentRefunded ? 'payment-refunded' : ($paymentPaid ? 'payment-paid' : 'payment-pending') ?>"><?= $escapeOrder($paymentLabel) ?></span><span class="order-sub"><?= $escapeOrder($paymentMethodLabel) ?></span></td>
+        <td><form class="order-status-form" method="post" action="index.php?page=admin-orders" data-cancel-request="<?= ($order['cancel_request_status'] ?? '') === 'requested' ? '1' : '0' ?>">
+          <input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>">
+          <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
+          <input type="hidden" name="action" value="delivery_status">
+          <input type="hidden" name="cancel_reason" value="Hủy đơn theo thao tác cập nhật trạng thái của quản trị viên.">
+          <input type="hidden" name="decision" value="approve">
+          <input type="hidden" name="admin_note" value="Duyệt yêu cầu hủy qua cập nhật trạng thái đơn hàng.">
+          <select class="order-status-select status-<?= $escapeOrder($order['status']) ?>" name="status" data-current-status="<?= $escapeOrder($order['status']) ?>" aria-label="Trạng thái đơn hàng #<?= (int) $order['order_id'] ?>">
+            <option value="<?= $escapeOrder($order['status']) ?>" selected><?= $escapeOrder($orderStatusLabels[$order['status']] ?? $order['status']) ?></option>
+            <?php if ($order['status'] === 'pending' && (($order['payment_method'] ?? '') === 'cod' || ($order['payment_status'] ?? '') === 'paid')): ?><option value="confirmed">Xác nhận</option><?php endif; ?>
+            <?php if ($order['status'] === 'confirmed'): ?><option value="shipping">Đang giao</option><?php endif; ?>
+            <?php if ($order['status'] === 'shipping'): ?><option value="completed">Hoàn thành</option><?php endif; ?>
+            <?php if (in_array($order['status'], ['pending', 'confirmed'], true)): ?><option value="cancelled">Hủy đơn</option><?php endif; ?>
+          </select>
+        </form></td>
+        <td><button class="order-detail-btn" type="button" data-detail-order="<?= (int) $order['order_id'] ?>">◉ &nbsp;Chi tiết</button></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+  <div class="orders-footer"><span id="order-visible-count"></span><div class="orders-pagination"><button id="orders-prev" type="button" aria-label="Trang trước">‹</button><div id="orders-page-list" class="orders-page-list"></div><button id="orders-next" type="button" aria-label="Trang sau">›</button></div></div>
+</section>
+<?php endif; ?>
+<?php foreach ($orders as $order): ?>
+<?php
+  $orderCode = 'HT-' . date('Ymd', strtotime((string) $order['order_date'])) . '-' . str_pad((string) $order['order_id'], 3, '0', STR_PAD_LEFT);
+  $detailInitials = implode('', array_map(static fn($part): string => mb_substr($part, 0, 1, 'UTF-8'), array_slice(preg_split('/\s+/u', trim((string) $order['full_name'])) ?: [], -2)));
+  $itemCount = array_sum(array_map(static fn($item): int => (int) $item['quantity'], $order['items']));
+?>
+<div class="order-detail-overlay" id="order-detail-<?= (int) $order['order_id'] ?>" data-order-detail-overlay hidden>
+  <section class="order-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="order-detail-title-<?= (int) $order['order_id'] ?>">
+    <header class="order-detail-header">
+      <span class="order-detail-icon" aria-hidden="true">
+        <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg>
+      </span>
+      <div class="order-detail-heading">
+        <h2 id="order-detail-title-<?= (int) $order['order_id'] ?>">Đơn hàng <?= $escapeOrder($orderCode) ?></h2>
+        <p>Đặt ngày <?= $escapeOrder($orderDateTime($order['order_date'])) ?></p>
+      </div>
+      <button class="order-detail-close" type="button" data-close-order-detail aria-label="Đóng chi tiết đơn hàng">×</button>
+    </header>
+    <section class="order-detail-section">
+      <div class="order-detail-section-heading"><h3>Thông tin khách hàng</h3><span>KHÁCH HÀNG</span></div>
+      <div class="order-customer-info">
+        <span class="order-detail-avatar"><?= $escapeOrder($detailInitials ?: 'KH') ?></span>
+        <div>
+          <strong><?= $escapeOrder($order['full_name']) ?></strong>
+          <p><?= $escapeOrder($order['email']) ?><br><?= $escapeOrder($order['recipient_phone']) ?><br><?= nl2br($escapeOrder($order['shipping_address'])) ?></p>
+        </div>
+      </div>
+    </section>
+    <section class="order-detail-section">
+      <div class="order-detail-section-heading"><h3>Sản phẩm đã đặt</h3><span><?= (int) $itemCount ?> SẢN PHẨM</span></div>
+      <?php foreach ($order['items'] as $item): ?>
+        <div class="order-detail-product-row">
+          <div class="order-detail-product">
+            <strong><?= $escapeOrder($item['product_name']) ?></strong>
+            <p><?= $escapeOrder($item['size'] ? 'Size ' . $item['size'] . ' · ' : '') ?><?= $orderMoney($item['unit_price']) ?> × <?= (int) $item['quantity'] ?></p>
+          </div>
+          <strong><?= $orderMoney($item['subtotal']) ?></strong>
+        </div>
+      <?php endforeach; ?>
+      <div class="order-detail-total"><span>Tổng thanh toán</span><strong><?= $orderMoney($order['total_amount']) ?></strong></div>
+    </section>
+  </section>
+</div>
 <?php endforeach; ?>
 <script>
-(() => { const cards = [...document.querySelectorAll('.order-card')]; const search = document.getElementById('order-search'); const filter = document.getElementById('order-filter'); const count = document.getElementById('order-visible-count'); const update = () => { const q = search.value.trim().toLocaleLowerCase('vi'); let visible = 0; cards.forEach(card => { const show = (filter.value === 'all' || card.dataset.status === filter.value) && card.dataset.search.toLocaleLowerCase('vi').includes(q); card.hidden = !show; if (show) visible++; }); count.textContent = `${visible} / ${cards.length} đơn`; }; search.addEventListener('input', update); filter.addEventListener('change', update); update(); })();
+(() => {
+  const rows = [...document.querySelectorAll('.order-row')];
+  if (!rows.length) return;
+  const search = document.getElementById('order-search');
+  const tabs = [...document.querySelectorAll('#order-tabs button')];
+  const count = document.getElementById('order-visible-count');
+  const pageList = document.getElementById('orders-page-list');
+  const previous = document.getElementById('orders-prev');
+  const next = document.getElementById('orders-next');
+  const pageSize = 6;
+  let activeStatus = 'all';
+  let page = 1;
+  let filteredRows = rows;
+  const update = () => {
+    const query = search.value.trim().toLocaleLowerCase('vi');
+    filteredRows = rows.filter(row =>
+      (activeStatus === 'all' || row.dataset.status === activeStatus) &&
+      row.dataset.search.toLocaleLowerCase('vi').includes(query)
+    );
+    const pages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+    page = Math.min(page, pages);
+    const start = (page - 1) * pageSize;
+    rows.forEach(row => { row.hidden = true; });
+    filteredRows.slice(start, start + pageSize).forEach(row => { row.hidden = false; });
+    count.textContent = filteredRows.length
+      ? `Hiển thị ${start + 1}–${Math.min(start + pageSize, filteredRows.length)} trong ${filteredRows.length} đơn hàng`
+      : 'Không tìm thấy đơn hàng';
+    pageList.replaceChildren();
+    const firstPage = Math.max(1, Math.min(page - 2, pages - 4));
+    const lastPage = Math.min(pages, firstPage + 4);
+    for (let pageNumber = firstPage; pageNumber <= lastPage; pageNumber++) {
+      const pageButton = document.createElement('button');
+      pageButton.type = 'button';
+      pageButton.textContent = String(pageNumber);
+      if (pageNumber === page) pageButton.className = 'current';
+      pageButton.setAttribute('aria-label', `Trang ${pageNumber}`);
+      pageButton.addEventListener('click', () => { page = pageNumber; update(); });
+      pageList.appendChild(pageButton);
+    }
+    previous.disabled = page <= 1;
+    next.disabled = page >= pages;
+  };
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    activeStatus = tab.dataset.status;
+    page = 1;
+    tabs.forEach(item => item.classList.toggle('active', item === tab));
+    update();
+  }));
+  search.addEventListener('input', () => { page = 1; update(); });
+  previous.addEventListener('click', () => { if (page > 1) { page--; update(); } });
+  next.addEventListener('click', () => { page++; update(); });
+  let activeDetail = null;
+  let detailTrigger = null;
+  const closeOrderDetail = () => {
+    if (!activeDetail) return;
+    activeDetail.hidden = true;
+    activeDetail = null;
+    document.body.classList.remove('order-detail-open');
+    if (detailTrigger) detailTrigger.focus();
+    detailTrigger = null;
+  };
+  document.querySelectorAll('[data-detail-order]').forEach(button => button.addEventListener('click', () => {
+    closeOrderDetail();
+    activeDetail = document.getElementById(`order-detail-${button.dataset.detailOrder}`);
+    detailTrigger = button;
+    activeDetail.hidden = false;
+    document.body.classList.add('order-detail-open');
+    activeDetail.querySelector('[data-close-order-detail]').focus();
+  }));
+  document.querySelectorAll('[data-order-detail-overlay]').forEach(overlay => {
+    overlay.querySelector('[data-close-order-detail]').addEventListener('click', closeOrderDetail);
+    overlay.addEventListener('click', event => {
+      if (event.target === overlay) closeOrderDetail();
+    });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeOrderDetail();
+  });
+  document.querySelectorAll('.order-status-select').forEach(select => select.addEventListener('change', () => {
+    const form = select.form;
+    if (select.value === 'cancelled' && !window.confirm('Bạn có chắc muốn hủy đơn hàng này? Tồn kho sẽ được hoàn lại.')) {
+      select.value = select.dataset.currentStatus;
+      return;
+    }
+    if (select.value === 'confirmed') {
+      form.elements.action.value = 'confirm_order';
+    } else if (select.value === 'cancelled') {
+      form.elements.action.value = form.dataset.cancelRequest === '1' ? 'review_cancellation' : 'cancel_order';
+    } else {
+      form.elements.action.value = 'delivery_status';
+    }
+    form.submit();
+  }));
+  update();
+})();
 </script>

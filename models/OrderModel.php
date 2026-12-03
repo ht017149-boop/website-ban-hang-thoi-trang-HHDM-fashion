@@ -272,10 +272,10 @@ class OrderModel extends BaseModel
                 'recipient_name' => $recipient,
                 'recipient_phone' => $phone,
                 'total_amount' => $total,
-                'status' => $paymentMethod === 'cod' ? 'confirmed' : 'pending',
+                'status' => 'pending',
                 'payment_method' => $paymentMethod,
-                'expected_delivery_from' => $paymentMethod === 'cod' ? date('Y-m-d', strtotime('+3 days')) : null,
-                'expected_delivery_to' => $paymentMethod === 'cod' ? date('Y-m-d', strtotime('+5 days')) : null,
+                'expected_delivery_from' => null,
+                'expected_delivery_to' => null,
                 'shipping_address' => $address,
                 'coupon_id' => $coupon ? (int) $coupon['coupon_id'] : null,
                 'coupon_code' => $coupon ? $coupon['code'] : null,
@@ -390,7 +390,7 @@ class OrderModel extends BaseModel
         $statement = $this->pdo->prepare(
             "UPDATE orders SET cancel_request_status = 'requested', cancel_reason = :reason,
                     cancel_requested_at = CURRENT_TIMESTAMP, cancel_reviewed_at = NULL, cancel_admin_note = NULL
-             WHERE order_id = :order_id AND user_id = :user_id AND status IN ('pending', 'confirmed')
+             WHERE order_id = :order_id AND user_id = :user_id AND status = 'pending'
                AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
         );
         $statement->execute(['reason' => $reason, 'order_id' => $orderId, 'user_id' => $userId]);
@@ -617,9 +617,10 @@ class OrderModel extends BaseModel
         if ($status === 'shipping') {
             $carrier = trim($carrier);
             $trackingNumber = trim($trackingNumber);
-            if ($carrier === '' || $trackingNumber === '') return false;
             $statement = $this->pdo->prepare(
-                "UPDATE orders SET status = 'shipping', shipping_company = :carrier, tracking_number = :tracking,
+                "UPDATE orders SET status = 'shipping',
+                        shipping_company = COALESCE(NULLIF(:carrier, ''), shipping_company),
+                        tracking_number = COALESCE(NULLIF(:tracking, ''), tracking_number),
                         shipped_at = COALESCE(shipped_at, CURRENT_TIMESTAMP)
                  WHERE order_id = :order_id AND status = 'confirmed' AND cancel_request_status <> 'requested'"
             );
@@ -641,6 +642,47 @@ class OrderModel extends BaseModel
             return $statement->rowCount() === 1;
         }
         return false;
+    }
+
+    public function confirmOrderByAdmin(int $orderId): bool
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $lock = $this->pdo->prepare(
+                'SELECT status, payment_method, cancel_request_status FROM orders WHERE order_id = :order_id FOR UPDATE'
+            );
+            $lock->execute(['order_id' => $orderId]);
+            $order = $lock->fetch();
+            if (!$order || $order['status'] !== 'pending' || $order['cancel_request_status'] === 'requested') {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            if ($order['payment_method'] !== 'cod') {
+                $payment = $this->pdo->prepare(
+                    "SELECT status FROM order_payments WHERE order_id = :order_id FOR UPDATE"
+                );
+                $payment->execute(['order_id' => $orderId]);
+                if ($payment->fetchColumn() !== 'paid') {
+                    $this->pdo->rollBack();
+                    return false;
+                }
+            }
+
+            $update = $this->pdo->prepare(
+                "UPDATE orders SET status = 'confirmed',
+                        expected_delivery_from = DATE_ADD(CURRENT_DATE(), INTERVAL 3 DAY),
+                        expected_delivery_to = DATE_ADD(CURRENT_DATE(), INTERVAL 5 DAY)
+                 WHERE order_id = :order_id AND status = 'pending'"
+            );
+            $update->execute(['order_id' => $orderId]);
+            $updated = $update->rowCount() === 1;
+            $this->pdo->commit();
+            return $updated;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $exception;
+        }
     }
 
     private function attachOrderDetails(array $orders): array

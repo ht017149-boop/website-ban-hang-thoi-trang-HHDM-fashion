@@ -250,7 +250,7 @@ class HomeController
             );
             $_SESSION['client_order_flash'] = $requested
                 ? 'Đã gửi yêu cầu hủy. Đơn chỉ được hủy sau khi cửa hàng xem xét.'
-                : 'Không thể gửi yêu cầu. Đơn có thể đã bàn giao hoặc đang có yêu cầu hủy.';
+                : 'Không thể gửi yêu cầu. Chỉ có thể yêu cầu hủy khi đơn đang chờ xác nhận và chưa có yêu cầu hủy khác.';
         } catch (InvalidArgumentException $exception) {
             $_SESSION['client_order_flash'] = $exception->getMessage();
         }

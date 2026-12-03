@@ -1,6 +1,6 @@
 <?php
 $money = static fn($value): string => number_format((float) $value, 0, ',', '.') . '₫';
-$statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nhận', 'shipping' => 'Đang giao hàng', 'completed' => 'Đã giao', 'cancelled' => 'Đã hủy'];
+$statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận', 'shipping' => 'Đang giao', 'completed' => 'Hoàn thành', 'cancelled' => 'Hủy đơn'];
 ?>
 <!doctype html>
 <html lang="vi">

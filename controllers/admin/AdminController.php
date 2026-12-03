@@ -142,6 +142,14 @@ class AdminController
             header('Location: index.php?page=admin-orders&archived=' . $redirectArchived);
             exit;
         }
+        if ($action === 'confirm_order') {
+            $updated = $orders->confirmOrderByAdmin($orderId);
+            $_SESSION['admin_flash'] = $updated
+                ? 'Đã xác nhận đơn hàng.'
+                : 'Không thể xác nhận đơn. Hãy kiểm tra trạng thái đơn và tình trạng thanh toán.';
+            header('Location: index.php?page=admin-orders');
+            exit;
+        }
         if ($action === 'cancel_order') {
             $reason = (string) ($_POST['cancel_reason'] ?? '');
             try {
@@ -219,9 +227,9 @@ class AdminController
             (string) ($_POST['tracking_number'] ?? '')
         );
         $_SESSION['admin_flash'] = $updated
-            ? ($status === 'shipping' ? 'Đã ghi nhận bàn giao cho đơn vị vận chuyển.' : 'Đã xác nhận đơn giao thành công.')
+            ? ($status === 'shipping' ? 'Đã cập nhật trạng thái đơn hàng thành đang giao.' : 'Đã xác nhận đơn giao thành công.')
             : ($status === 'shipping'
-                ? 'Chưa ghi nhận bàn giao. Hãy nhập đơn vị vận chuyển và mã vận đơn, đồng thời kiểm tra trạng thái đơn.'
+                ? 'Không thể chuyển đơn sang đang giao. Hãy kiểm tra trạng thái hiện tại của đơn.'
                 : 'Không thể cập nhật trạng thái đơn hàng. Hãy kiểm tra trạng thái hiện tại.');
         header('Location: index.php?page=admin-orders');
         exit;

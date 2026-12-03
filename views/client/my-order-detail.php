@@ -1,8 +1,8 @@
 <?php
 $money = static fn($value): string => number_format((float) $value, 0, ',', '.') . '₫';
 $date = static fn($value): string => $value ? date('d/m/Y', strtotime((string) $value)) : '';
-$steps = ['confirmed' => 'Đã xác nhận', 'shipping' => 'Đang vận chuyển', 'completed' => 'Đã giao'];
-$statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nhận', 'shipping' => 'Đang giao hàng', 'completed' => 'Đã giao', 'cancelled' => 'Đã hủy'];
+$steps = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận', 'shipping' => 'Đang giao', 'completed' => 'Hoàn thành'];
+$statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận', 'shipping' => 'Đang giao', 'completed' => 'Hoàn thành', 'cancelled' => 'Hủy đơn'];
 ?>
 <!doctype html>
 <html lang="vi">
@@ -24,7 +24,7 @@ $statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nh�
     .status{font-size:12px;color:#59654d;background:#f0f4ed;padding:7px 10px;border-radius:20px;white-space:nowrap}
     .status.pending{color:#8c6b2e;background:#fbf4e5}
     .status.cancelled{color:#985050;background:#fbebeb}
-    .timeline{display:grid;grid-template-columns:repeat(3,1fr);margin:24px 0 20px;position:relative}
+    .timeline{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 20px;position:relative}
     .timeline:before{content:"";height:2px;background:#e7e9e5;position:absolute;top:9px;left:8%;right:8%}
     .step{position:relative;text-align:center;color:#969a92;font-size:11px}
     .dot{width:19px;height:19px;border:2px solid #ddd;background:#fff;border-radius:50%;display:block;margin:0 auto 8px;position:relative;z-index:1}
@@ -66,7 +66,7 @@ $statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nh�
         <a class="back-link" href="index.php?page=my_orders">Quay lại danh sách đơn</a>
       </section>
     <?php else:
-      $progress = array_search($order['status'], ['confirmed', 'shipping', 'completed'], true);
+      $progress = array_search($order['status'], array_keys($steps), true);
       $statusLabel = $statusLabels[$order['status']] ?? $order['status'];
     ?>
       <a class="back-link" href="index.php?page=my_orders">← Danh sách đơn hàng</a>
@@ -80,11 +80,11 @@ $statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nh�
         </header>
         <?php if ($order['status'] === 'cancelled'): ?>
           <p class="muted">Đơn hàng đã được hủy.</p>
-        <?php elseif ($order['status'] === 'pending'): ?>
-          <div class="notice">Đơn hàng đang chờ xác nhận thanh toán. Thời gian giao sẽ được tính sau khi thanh toán thành công.</div>
         <?php else: ?>
           <div class="timeline"><?php foreach ($steps as $stepKey => $stepLabel): $stepIndex = array_search($stepKey, array_keys($steps), true); ?><div class="step <?= $progress !== false && $stepIndex <= $progress ? 'done' : '' ?>"><span class="dot"></span><?= $escape($stepLabel) ?></div><?php endforeach; ?></div>
-          <?php if ($order['expected_delivery_to']): ?><div class="notice"><?php if ($order['status'] === 'completed'): ?>Đã giao ngày <strong><?= $escape($date($order['delivered_at'])) ?></strong>.<?php else: ?>Dự kiến nhận hàng từ <strong><?= $escape($date($order['expected_delivery_from'])) ?> đến <?= $escape($date($order['expected_delivery_to'])) ?></strong>.<?php endif; ?></div><?php endif; ?>
+          <?php if ($order['status'] === 'pending'): ?>
+            <div class="notice"><?php if (($order['payment_method'] ?? '') === 'cod' || ($order['payment_status'] ?? '') === 'paid'): ?>Đơn hàng đang chờ cửa hàng xác nhận. Thời gian giao sẽ được tính sau khi đơn được xác nhận.<?php else: ?>Đơn hàng đang chờ thanh toán. Sau khi thanh toán thành công, cửa hàng sẽ xác nhận đơn hàng.<?php endif; ?></div>
+          <?php elseif ($order['expected_delivery_to']): ?><div class="notice"><?php if ($order['status'] === 'completed'): ?>Hoàn thành ngày <strong><?= $escape($date($order['delivered_at'])) ?></strong>.<?php else: ?>Dự kiến nhận hàng từ <strong><?= $escape($date($order['expected_delivery_from'])) ?> đến <?= $escape($date($order['expected_delivery_to'])) ?></strong>.<?php endif; ?></div><?php endif; ?>
         <?php endif; ?>
         <?php if ($order['shipping_company'] || $order['tracking_number'] || !empty($order['shipped_at'])): ?>
           <div class="notice"><strong><?= $escape($order['shipping_company'] ?: 'Đơn vị vận chuyển') ?></strong><?php if ($order['tracking_number']): ?> · Mã vận đơn <?= $escape($order['tracking_number']) ?><?php endif; ?><?php if (!empty($order['shipped_at'])): ?><br>Đã bàn giao lúc <?= $escape(date('d/m/Y H:i', strtotime((string) $order['shipped_at']))) ?><?php endif; ?></div>
@@ -130,7 +130,7 @@ $statusLabels = ['pending' => 'Chờ thanh toán', 'confirmed' => 'Đã xác nh�
           <div class="notice">Cửa hàng chưa chấp thuận hủy đơn. <?= $escape($order['cancel_admin_note'] ?? '') ?></div>
         <?php elseif ($order['status'] === 'cancelled'): ?>
           <div class="notice">Đơn đã hủy. <?= $escape($order['cancel_reason'] ?? '') ?> <?= ($order['refund_status'] ?? 'none') === 'pending' ? 'Khoản thanh toán đang chờ cửa hàng hoàn.' : (($order['refund_status'] ?? '') === 'refunded' ? 'Cửa hàng đã ghi nhận hoàn tiền.' : '') ?> <?= $escape($order['refund_note'] ?? '') ?></div>
-        <?php elseif (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
+        <?php elseif ($order['status'] === 'pending' && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
           <form method="post" action="index.php?page=request_order_cancellation" class="form">
             <strong>Yêu cầu hủy đơn</strong>
             <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">

@@ -7,7 +7,7 @@ $adminName = $escape($_SESSION['user']['full_name'] ?? 'Quản trị viên');
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $currentPage === 'accounts' ? 'Quản lý tài khoản' : ($currentPage === 'products' ? 'Quản lý sản phẩm' : ($currentPage === 'categories' ? 'Quản lý danh mục' : ($currentPage === 'comments' ? 'Quản lý đánh giá' : ($currentPage === 'coupons' ? 'Quản lý mã giảm giá' : ($currentPage === 'orders' ? 'Quản lý đơn hàng' : 'Dashboard'))))) ?> | HHDM Fashion</title>
+  <title><?= $currentPage === 'accounts' ? 'Quản lý tài khoản' : ($currentPage === 'products' ? 'Quản lý sản phẩm' : ($currentPage === 'categories' ? 'Quản lý danh mục' : ($currentPage === 'comments' ? 'Quản lý đánh giá' : ($currentPage === 'coupons' ? 'Quản lý mã giảm giá' : ($currentPage === 'orders' ? 'Đơn hàng' : 'Dashboard'))))) ?> | HHDM Fashion</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
@@ -24,7 +24,7 @@ $adminName = $escape($_SESSION['user']['full_name'] ?? 'Quản trị viên');
       <a class="side-link <?= $currentPage === 'dashboard' ? 'active' : '' ?>" href="index.php?page=admin">Dashboard</a>
       <div class="side-label">QUẢN LÝ</div>
       <a class="side-link <?= $currentPage === 'accounts' ? 'active' : '' ?>" href="index.php?page=admin-accounts">Tài khoản</a>
-      <a class="side-link <?= $currentPage === 'orders' ? 'active' : '' ?>" href="index.php?page=admin-orders">Đơn hàng & vận chuyển</a>
+      <a class="side-link <?= $currentPage === 'orders' ? 'active' : '' ?>" href="index.php?page=admin-orders">Đơn hàng</a>
       <a class="side-link <?= $currentPage === 'coupons' ? 'active' : '' ?>" href="index.php?page=admin-coupons">Mã giảm giá</a>
       <a class="side-link <?= $currentPage === 'products' ? 'active' : '' ?>" href="index.php?page=admin-products">Sản phẩm</a>
       <a class="side-link <?= $currentPage === 'categories' ? 'active' : '' ?>" href="index.php?page=admin-categories">Danh mục</a>

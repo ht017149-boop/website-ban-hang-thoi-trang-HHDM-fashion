@@ -199,13 +199,6 @@ class PaymentModel extends BaseModel
                 || (int) round((float) $order['total_amount']) !== $amount) {
                 throw new DomainException('Payment amount does not match the order.');
             }
-            $this->pdo->prepare(
-                "UPDATE orders SET status = 'confirmed',
-                    expected_delivery_from = DATE_ADD(CURRENT_DATE(), INTERVAL 3 DAY),
-                    expected_delivery_to = DATE_ADD(CURRENT_DATE(), INTERVAL 5 DAY)
-                 WHERE order_id = :order_id AND status = 'pending'"
-            )
-                ->execute(['order_id' => $orderId]);
             $this->pdo->prepare("UPDATE order_payments SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE order_id = :order_id AND status <> 'paid'")
                 ->execute(['order_id' => $orderId]);
             $this->pdo->prepare("UPDATE late_delivery_vouchers SET status = 'redeemed', redeemed_at = CURRENT_TIMESTAMP WHERE reserved_order_id = :order_id AND status = 'reserved'")
