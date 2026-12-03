@@ -5,6 +5,17 @@ require_once __DIR__ . '/CouponModel.php';
 
 class OrderModel extends BaseModel
 {
+    public const USER_CANCELLATION_REASONS = [
+        'Tôi không còn nhu cầu mua sản phẩm này',
+        'Tôi đặt nhầm hoặc đặt trùng đơn hàng',
+        'Tôi muốn đổi sản phẩm, màu sắc hoặc kích cỡ',
+        'Tôi muốn thay đổi phương thức thanh toán',
+        'Tôi tìm được sản phẩm khác phù hợp hơn',
+        'Thời gian giao hàng dự kiến quá lâu',
+        'Phí vận chuyển cao',
+        'Lý do khác',
+    ];
+
     private static bool $workflowSchemaEnsured = false;
 
     public function __construct()
@@ -385,8 +396,8 @@ class OrderModel extends BaseModel
     public function requestCancellationByUser(int $orderId, int $userId, string $reason): bool
     {
         $reason = trim($reason);
-        if ($reason === '' || mb_strlen($reason) > 500) {
-            throw new InvalidArgumentException('Vui lòng nhập lý do hủy đơn (tối đa 500 ký tự).');
+        if (!in_array($reason, self::USER_CANCELLATION_REASONS, true)) {
+            throw new InvalidArgumentException('Vui lòng chọn một lý do hủy đơn hợp lệ.');
         }
         $statement = $this->pdo->prepare(
             "UPDATE orders SET cancel_request_status = 'requested', cancel_reason = :reason,

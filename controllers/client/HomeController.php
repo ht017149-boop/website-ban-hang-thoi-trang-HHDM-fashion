@@ -221,6 +221,7 @@ class HomeController
         $orderId = filter_var($_GET['order_id'] ?? null, FILTER_VALIDATE_INT);
         $order = $orderId ? (new OrderModel())->getOrderForUser((int) $orderId, $userId) : null;
         if (!$order) http_response_code(404);
+        $cancellationReasons = OrderModel::USER_CANCELLATION_REASONS;
         $csrfToken = (string) $_SESSION['csrf_token'];
         $flash = $_SESSION['client_order_flash'] ?? null;
         unset($_SESSION['client_order_flash']);

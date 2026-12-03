@@ -43,7 +43,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .total{display:flex;justify-content:flex-end;gap:12px;margin-top:16px;font-size:15px}
     .form{background:#f8f8f6;border-radius:8px;padding:16px;margin-top:16px}
     .form label{display:block;margin:10px 0;font-size:12px}
-    .form input,.form textarea{display:block;width:100%;margin-top:5px;padding:9px;border:1px solid #ddd;border-radius:5px;font:13px Arial,sans-serif}
+    .form input,.form textarea,.form select{display:block;width:100%;margin-top:5px;padding:9px;border:1px solid #ddd;border-radius:5px;font:13px Arial,sans-serif}
     .form textarea{min-height:70px;resize:vertical}
     .button{padding:9px 12px;border:0;border-radius:5px;background:#58644b;color:#fff;font-weight:700;cursor:pointer}
     .voucher{margin-top:16px;padding:14px;background:#fff8e8;border:1px dashed #e4a727;border-radius:8px}
@@ -135,7 +135,14 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             <strong>Yêu cầu hủy đơn</strong>
             <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
             <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
-            <label>Lý do hủy<textarea name="reason" maxlength="500" required></textarea></label>
+            <label>Lý do hủy
+              <select name="reason" required>
+                <option value="">-- Chọn lý do hủy --</option>
+                <?php foreach ($cancellationReasons as $reason): ?>
+                  <option value="<?= $escape($reason) ?>"><?= $escape($reason) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
             <button class="button" type="submit">Gửi yêu cầu hủy</button>
             <p class="muted">Đơn chỉ được hủy sau khi cửa hàng duyệt.</p>
           </form>
