@@ -2119,6 +2119,20 @@ body.search-mode .site-footer {
     line-height: 1.5;
 }
 .checkout-details { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:16px 0; }
+.checkout-location { position:relative; min-width:0; margin:0; padding:12px; border:1px solid #e1dfd7; border-radius:4px; }
+.checkout-location legend { padding:0 5px; color:#555a50; font-size:10px; font-weight:700; letter-spacing:.08em; }
+.checkout-location label { display:grid; gap:6px; margin-top:9px; }
+.checkout-location input { min-height:40px; border-radius:3px; }
+.location-hint { margin:0; color:#74776f; font-size:11px; line-height:1.55; }
+.address-suggestions { position:relative; z-index:3; display:grid; max-height:190px; overflow:auto; border:1px solid #dedfd8; border-radius:3px; background:#fff; box-shadow:0 5px 15px rgba(30,32,25,.1); }
+.address-suggestions[hidden] { display:none; }
+.address-suggestion { padding:10px 12px; border:0; border-bottom:1px solid #efeee9; background:#fff; color:#33372e; text-align:left; font:12px 'DM Sans',Arial,sans-serif; line-height:1.45; cursor:pointer; }
+.address-suggestion:last-child { border-bottom:0; }
+.address-suggestion:hover,.address-suggestion:focus { background:#f2f4ee; outline:0; }
+.address-suggestion-empty { padding:11px 12px; color:#74776f; font-size:11px; line-height:1.5; }
+.selected-place { margin-top:10px; color:#4d6443; font-size:11px; font-weight:600; line-height:1.5; }
+.checkout-map { width:100%; height:190px; margin-top:10px; border:1px solid #dedfd8; border-radius:3px; }
+.checkout-map[hidden] { display:none; }
 .checkout-details label { display:grid; gap:5px; color:#70736a; font-size:11px; }
 .checkout-details input,.checkout-details textarea { width:100%; box-sizing:border-box; border:1px solid #dcd9d1; padding:10px; color:#252820; background:#fff; font:12px 'DM Sans',Arial,sans-serif; }
 .checkout-details textarea { resize:vertical; }

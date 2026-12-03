@@ -1,7 +1,6 @@
 <?php
 $escapeOrder = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 $orderMoney = static fn($value): string => number_format((float) $value, 0, ',', '.') . ' ₫';
-$orderDate = static fn($value): string => $value ? date('d/m/Y', strtotime((string) $value)) : '—';
 $orderDateTime = static fn($value): string => $value ? date('d/m/Y H:i', strtotime((string) $value)) : '—';
 $orderStatusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận', 'shipping' => 'Đang giao', 'completed' => 'Hoàn thành', 'cancelled' => 'Hủy đơn'];
 $orderCounts = array_count_values(array_column($orders, 'status'));
@@ -73,6 +72,9 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
 .orders-pagination .current{border-color:#eadfd5;background:#fbf6f1;color:#9d7151}
 .orders-page-list{display:flex;gap:6px}
 .order-row[hidden]{display:none}
+.order-tools .button{height:40px;display:inline-flex;align-items:center;text-decoration:none}
+.order-detail-actions{display:flex;justify-content:flex-end;padding-top:16px}
+.order-detail-actions .button{border:1px solid #e5e5e8;border-radius:5px;background:#fff;padding:9px 12px;color:#62626a;font:11px 'DM Sans',Arial,sans-serif;cursor:pointer}
 @media(max-width:700px){.order-fields{grid-template-columns:1fr}.orders-toolbar,.orders-footer{align-items:flex-start;flex-direction:column}.orders-heading{padding:18px}.orders-tabs{gap:18px;padding:0 18px}.orders-toolbar,.orders-footer{padding:13px 18px}}
 </style>
 <span class="eyebrow">VẬN HÀNH CỬA HÀNG</span>
@@ -105,7 +107,7 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
         $initials = implode('', array_map(static fn($part): string => mb_substr($part, 0, 1, 'UTF-8'), array_slice(preg_split('/\s+/u', trim((string) $order['full_name'])) ?: [], -2)));
       ?>
       <tr class="order-row" data-order-id="<?= (int) $order['order_id'] ?>" data-status="<?= $escapeOrder($order['status']) ?>" data-search="<?= $escapeOrder(implode(' ', [$order['order_id'], $order['full_name'], $order['email'], $order['recipient_name'], $order['recipient_phone'], $order['tracking_number'] ?? '', implode(' ', $productNames)])) ?>">
-        <td><span class="order-code">HT-<?= date('Ymd', strtotime((string) $order['order_date'])) ?>-<?= str_pad((string) $order['order_id'], 3, '0', STR_PAD_LEFT) ?></span><span class="order-sub"><?= $escapeOrder($orderDate($order['order_date'])) ?></span></td>
+        <td><span class="order-code">HT-<?= date('Ymd', strtotime((string) $order['order_date'])) ?>-<?= str_pad((string) $order['order_id'], 3, '0', STR_PAD_LEFT) ?></span><span class="order-sub"><?= $escapeOrder($orderDateTime($order['order_date'])) ?></span></td>
         <td><span class="order-avatar"><?= $escapeOrder($initials ?: 'KH') ?></span><span class="order-customer"><?= $escapeOrder($order['full_name']) ?></span><span class="order-sub"><?= $escapeOrder($order['recipient_phone']) ?></span></td>
         <td><div class="order-product"><?= $escapeOrder($productSummary) ?></div><span class="order-sub"><?= count($order['items']) ?> sản phẩm</span></td>
         <td><strong><?= $orderMoney($order['total_amount']) ?></strong></td>
@@ -148,6 +150,7 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
       <div class="order-detail-heading">
         <h2 id="order-detail-title-<?= (int) $order['order_id'] ?>">Đơn hàng <?= $escapeOrder($orderCode) ?></h2>
         <p>Đặt ngày <?= $escapeOrder($orderDateTime($order['order_date'])) ?></p>
+        <?php if (!empty($order['archived_at'])): ?><p>Đã lưu trữ lúc <?= $escapeOrder($orderDateTime($order['archived_at'])) ?></p><?php endif; ?>
       </div>
       <button class="order-detail-close" type="button" data-close-order-detail aria-label="Đóng chi tiết đơn hàng">×</button>
     </header>
@@ -174,6 +177,14 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
       <?php endforeach; ?>
       <div class="order-detail-total"><span>Tổng thanh toán</span><strong><?= $orderMoney($order['total_amount']) ?></strong></div>
     </section>
+    <?php if (in_array($order['status'], ['cancelled', 'completed'], true)): ?>
+      <form class="order-detail-actions" method="post" action="index.php?page=admin-orders">
+        <input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>">
+        <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
+        <input type="hidden" name="action" value="<?= !empty($order['archived_at']) ? 'restore_order' : 'archive_order' ?>">
+        <button class="button" type="submit"><?= !empty($order['archived_at']) ? 'KHÔI PHỤC ĐƠN' : 'LƯU TRỮ ĐƠN' ?></button>
+      </form>
+    <?php endif; ?>
   </section>
 </div>
 <?php endforeach; ?>

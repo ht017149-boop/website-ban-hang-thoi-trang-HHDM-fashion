@@ -106,6 +106,7 @@ class AdminController
 
         $stats = $this->users->getDashboardStats();
         $latestAccounts = $this->users->getLatestAccounts();
+        $dashboard = $this->users->getDashboardAnalytics();
         $currentPage = 'dashboard';
         $flash = $this->takeFlash();
         $contentView = PATH_VIEW_ADMIN . 'dashboard.php';

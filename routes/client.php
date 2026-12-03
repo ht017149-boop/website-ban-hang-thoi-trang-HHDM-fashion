@@ -59,6 +59,9 @@ return static function (): void {
         case "profile":
             (new ProfileController())->handle();
             return;
+        case "updateprofile":
+            (new ProfileController())->updateProfile();
+            return;
         case "rpassword":
             (new ProfileController())->changePassword();
             return;

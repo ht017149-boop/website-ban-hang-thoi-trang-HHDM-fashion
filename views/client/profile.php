@@ -28,6 +28,7 @@
     .identity span { display: block; margin-top: 5px; color: #85877f; font-size: 11px; }
     .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
     .detail { min-width: 0; padding: 21px 0 18px; border-bottom: 1px solid #f0eee9; }
+    .detail-wide { grid-column: 1 / -1; }
     .detail-label { display: block; margin-bottom: 8px; color: #85877f; font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
     .detail-value { overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
     .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; margin-top: 27px; }
@@ -55,10 +56,11 @@
         <div class="detail"><span class="detail-label">Email</span><span class="detail-value"><?= $e($profile['email'] ?? '') ?></span></div>
         <div class="detail"><span class="detail-label">Số điện thoại</span><span class="detail-value"><?= $e(($profile['phone'] ?? '') !== '' ? $profile['phone'] : 'Chưa cập nhật') ?></span></div>
         <div class="detail"><span class="detail-label">Mã tài khoản</span><span class="detail-value">#<?= (int) ($profile['user_id'] ?? 0) ?></span></div>
+        <div class="detail detail-wide"><span class="detail-label">Địa chỉ</span><span class="detail-value"><?= $e(($profile['address'] ?? '') !== '' ? $profile['address'] : 'Chưa cập nhật') ?></span></div>
       </div>
     </section>
     <div class="actions">
-      <a class="button" href="index.php?page=rpassword">Đổi mật khẩu&nbsp; →</a>
+      <a class="button" href="index.php?page=updateprofile">Cập nhật thông tin&nbsp; →</a>
       <a class="text-link" href="index.php">Tiếp tục mua sắm</a>
     </div>
   </main>
