@@ -113,7 +113,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
           <div class="total"><span>Tổng thanh toán</span><strong><?= $money($order['total_amount']) ?></strong></div>
         </section>
         <?php if (!empty($order['note'])): ?><div class="notice">Ưu đãi đã áp dụng: <?= $escape($order['note']) ?></div><?php endif; ?>
-        <?php if (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
+        <?php if ($order['status'] === 'pending' && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
           <form method="post" action="index.php?page=update_order_details" class="form">
             <strong>Sửa thông tin nhận hàng</strong>
             <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">

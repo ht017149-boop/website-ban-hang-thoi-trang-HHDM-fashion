@@ -420,7 +420,7 @@ class OrderModel extends BaseModel
         }
         $statement = $this->pdo->prepare(
             "UPDATE orders SET recipient_name = :recipient, recipient_phone = :phone, shipping_address = :address
-             WHERE order_id = :order_id AND user_id = :user_id AND status IN ('pending', 'confirmed')
+             WHERE order_id = :order_id AND user_id = :user_id AND status = 'pending'
                AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
         );
         $statement->execute([
@@ -631,7 +631,7 @@ class OrderModel extends BaseModel
              FROM orders o INNER JOIN users u ON u.user_id = o.user_id
              LEFT JOIN order_payments op ON op.order_id = o.order_id
              WHERE ' . $archiveCondition . '
-             ORDER BY FIELD(o.status, \'pending\', \'confirmed\', \'shipping\', \'completed\', \'cancelled\'), o.order_date DESC'
+             ORDER BY o.order_date DESC, o.order_id DESC'
         )->fetchAll();
         return $this->attachOrderDetails($orders);
     }
