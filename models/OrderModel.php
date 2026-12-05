@@ -420,7 +420,7 @@ class OrderModel extends BaseModel
         }
         $statement = $this->pdo->prepare(
             "UPDATE orders SET recipient_name = :recipient, recipient_phone = :phone, shipping_address = :address
-             WHERE order_id = :order_id AND user_id = :user_id AND status = 'pending'
+             WHERE order_id = :order_id AND user_id = :user_id AND status IN ('pending', 'confirmed')
                AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
         );
         $statement->execute([
