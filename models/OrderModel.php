@@ -256,12 +256,11 @@ class OrderModel extends BaseModel
         $recipient = trim((string) ($shipping['recipient'] ?? ''));
         $phone = trim((string) ($shipping['phone'] ?? ''));
         $address = trim((string) ($shipping['address'] ?? ''));
-        $addressVerified = (string) ($shipping['address_verified'] ?? '') === '1';
         $voucherCode = strtoupper(trim((string) ($shipping['voucher_code'] ?? '')));
         if ($recipient === '' || mb_strlen($recipient) > 150
             || !preg_match('/^[0-9+().\s-]{8,20}$/', $phone)
-            || !$addressVerified || $address === '' || mb_strlen($address) > 500) {
-            throw new InvalidArgumentException('Vui lòng chọn địa chỉ từ gợi ý bản đồ và nhập số nhà, tên đường/ngõ đầy đủ.');
+            || mb_strlen($address) < 10 || mb_strlen($address) > 500) {
+            throw new InvalidArgumentException('Vui lòng nhập đầy đủ địa chỉ nhận hàng tại Việt Nam, gồm số nhà/đường và phường/xã, quận/huyện, tỉnh/thành.');
         }
 
         $this->pdo->beginTransaction();

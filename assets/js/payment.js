@@ -16,6 +16,7 @@
     const suggestions = document.getElementById("address-suggestions");
     const selectedPlace = document.getElementById("selected-place");
     const checkoutMap = document.getElementById("checkout-map");
+    const useAddressManually = document.getElementById("use-address-manually");
     const paymentDetails = document.getElementById("payment-details");
     const paymentNote = document.getElementById("payment-note");
     const orderCreatedNotice = document.getElementById("order-created-notice");
@@ -56,15 +57,21 @@
 
     function showAddressSuggestions(features) {
         suggestions.replaceChildren();
-        if (!features.length) {
+        const vietnamFeatures = features.filter((feature) => {
+            const properties = feature.properties || {};
+            const country = String(properties.country || "").toLowerCase();
+            const countryCode = String(properties.countrycode || "").toUpperCase();
+            return countryCode === "VN" || country.includes("vietnam") || country.includes("việt nam");
+        });
+        if (!vietnamFeatures.length) {
             const empty = document.createElement("div");
             empty.className = "address-suggestion-empty";
-            empty.textContent = "Không tìm thấy địa điểm. Thử nhập thêm tên phường, quận hoặc thành phố.";
+            empty.textContent = "Không tìm thấy địa điểm trên bản đồ. Bạn vẫn có thể đặt hàng bằng địa chỉ tự nhập bên dưới.";
             suggestions.append(empty);
             suggestions.hidden = false;
             return;
         }
-        features.forEach((feature) => {
+        vietnamFeatures.forEach((feature) => {
             const fullAddress = placeAddress(feature.properties || {});
             const coordinates = feature.geometry?.coordinates;
             if (!fullAddress || !Array.isArray(coordinates) || coordinates.length < 2) return;
@@ -119,7 +126,7 @@
     }
 
     function updateAddressValue() {
-        addressValue.value = selectedAddress;
+        addressValue.value = selectedAddress || addressSearch.value.trim();
     }
 
     addressSearch.addEventListener("input", () => {
@@ -132,6 +139,23 @@
             return;
         }
         searchTimer = window.setTimeout(() => findAddress(query), 300);
+    });
+    useAddressManually.addEventListener("click", () => {
+        const manualAddress = addressSearch.value.trim();
+        if (manualAddress.length < 10) {
+            addressSearch.setCustomValidity("Vui lòng nhập đầy đủ địa chỉ nhận hàng, gồm số nhà/đường và xã/phường, quận/huyện, tỉnh/thành.");
+            addressSearch.reportValidity();
+            return;
+        }
+        addressSearch.setCustomValidity("");
+        selectedAddress = manualAddress;
+        addressValue.value = manualAddress;
+        addressVerified.value = "0";
+        selectedPlace.textContent = "Địa chỉ tự nhập: " + manualAddress;
+        selectedPlace.hidden = false;
+        suggestions.hidden = true;
+        checkoutMap.hidden = true;
+        checkoutMap.removeAttribute("src");
     });
     document.addEventListener("click", (event) => {
         if (!event.target.closest("#checkout-location")) suggestions.hidden = true;
@@ -279,8 +303,8 @@
     checkoutForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         updateAddressValue();
-        if (!selectedAddress) {
-            addressSearch.setCustomValidity("Hãy chọn một địa chỉ từ danh sách gợi ý trên bản đồ.");
+        if (addressValue.value.length < 10) {
+            addressSearch.setCustomValidity("Vui lòng nhập đầy đủ địa chỉ nhận hàng, gồm số nhà/đường và xã/phường, quận/huyện, tỉnh/thành.");
             addressSearch.reportValidity();
             return;
         }
