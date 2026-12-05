@@ -89,7 +89,14 @@ class PaymentModel extends BaseModel
         $payment = $this->findPayment($orderId);
         if (!$payment) return false;
         if ($payment['status'] === 'paid') return true;
-        if (!empty($payment['last_checked_at']) && strtotime($payment['last_checked_at']) > time() - 8) return false;
+        $recentCheck = $this->pdo->prepare(
+            'SELECT 1 FROM order_payments
+             WHERE order_id = :order_id
+               AND last_checked_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 8 SECOND)
+             LIMIT 1'
+        );
+        $recentCheck->execute(['order_id' => $orderId]);
+        if ($recentCheck->fetchColumn()) return false;
         $this->pdo->prepare('UPDATE order_payments SET last_checked_at = CURRENT_TIMESTAMP WHERE order_id = :order_id')->execute(['order_id' => $orderId]);
         $data = $this->request('GET', '/v2/payment-requests/' . rawurlencode((string) $orderId));
         if (($data['status'] ?? '') !== 'PAID' || (int) ($data['amountPaid'] ?? 0) !== (int) round((float) $payment['total_amount'])) {
@@ -192,7 +199,7 @@ class PaymentModel extends BaseModel
     {
         $this->pdo->beginTransaction();
         try {
-            $lock = $this->pdo->prepare('SELECT total_amount FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $lock = $this->pdo->prepare('SELECT status, total_amount FROM orders WHERE order_id = :order_id FOR UPDATE');
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
             if (!$order || !in_array($order['status'], ['pending', 'completed'], true)
