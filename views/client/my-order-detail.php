@@ -45,6 +45,15 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .form label{display:block;margin:10px 0;font-size:12px}
     .form input,.form textarea,.form select{display:block;width:100%;margin-top:5px;padding:9px;border:1px solid #ddd;border-radius:5px;font:13px Arial,sans-serif}
     .form textarea{min-height:70px;resize:vertical}
+    .address-edit-wrap{position:relative}
+    .address-edit-suggestions{display:grid;max-height:210px;overflow-y:auto;margin-top:5px;border:1px solid #dfe3d9;border-radius:5px;background:#fff;box-shadow:0 8px 18px #25282012}
+    .address-edit-suggestions[hidden]{display:none}
+    .address-edit-option,.address-edit-empty{display:block;width:100%;border:0;border-bottom:1px solid #eef0eb;background:#fff;padding:9px 10px;text-align:left;font:12px Arial,sans-serif;line-height:1.45}
+    .address-edit-option{cursor:pointer;color:#333}
+    .address-edit-option:hover,.address-edit-option:focus{background:#f2f5ee;outline:0}
+    .address-edit-empty{color:#777}
+    .address-edit-map{width:100%;height:220px;margin-top:8px;border:1px solid #dfe3d9;border-radius:5px}
+    .address-edit-map[hidden]{display:none}
     .button{padding:9px 12px;border:0;border-radius:5px;background:#58644b;color:#fff;font-weight:700;cursor:pointer}
     .voucher{margin-top:16px;padding:14px;background:#fff8e8;border:1px dashed #e4a727;border-radius:8px}
     .voucher-code{display:inline-block;margin:8px 0 4px;padding:8px 12px;background:#fff;border:1px dashed #dba326;font:bold 15px monospace;letter-spacing:.05em}
@@ -120,7 +129,13 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
             <label>Người nhận<input name="recipient" maxlength="150" value="<?= $escape($order['recipient_name']) ?>" required></label>
             <label>Số điện thoại<input name="phone" maxlength="20" value="<?= $escape($order['recipient_phone']) ?>" required></label>
-            <label>Địa chỉ (nhập tay)<textarea name="address" maxlength="500" minlength="10" autocomplete="street-address" placeholder="Ví dụ: 12 ngõ 45 Nguyễn Trãi, Phường..., Quận..., Thành phố Hà Nội" required><?= $escape($order['shipping_address']) ?></textarea></label>
+            <label>Địa chỉ (nhập tay)
+              <div class="address-edit-wrap">
+                <textarea id="edit-address-input" name="address" maxlength="500" minlength="10" autocomplete="street-address" aria-autocomplete="list" aria-controls="edit-address-suggestions" placeholder="Ví dụ: 12 ngõ 45 Nguyễn Trãi, Phường Nguyễn Trãi, Quận Thanh Xuân, Hà Nội" required><?= $escape($order['shipping_address']) ?></textarea>
+                <div class="address-edit-suggestions" id="edit-address-suggestions" role="listbox" hidden></div>
+                <iframe class="address-edit-map" id="edit-address-map" title="Vị trí địa chỉ nhận hàng" loading="lazy" hidden></iframe>
+              </div>
+            </label>
             <button class="button" type="submit">Lưu thông tin nhận hàng</button>
           </form>
         <?php endif; ?>
@@ -157,5 +172,115 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
       </article>
     <?php endif; ?>
   </main>
+  <script>
+    (() => {
+      const input = document.getElementById("edit-address-input");
+      const suggestions = document.getElementById("edit-address-suggestions");
+      const map = document.getElementById("edit-address-map");
+      if (!input || !suggestions || !map) return;
+
+      let timer;
+      let controller;
+
+      const placeAddress = (properties) => {
+        const houseNumber = properties.housenumber || properties.house_number || properties.addr_housenumber;
+        return [houseNumber, properties.name, properties.street, properties.district, properties.suburb, properties.city, properties.county, properties.state, properties.postcode, properties.country]
+          .map((part) => String(part || "").trim())
+          .filter((part, index, all) => part && all.indexOf(part) === index)
+          .join(", ");
+      };
+
+      const showSuggestions = (features) => {
+        suggestions.replaceChildren();
+        const vietnamFeatures = features.filter((feature) => {
+          const properties = feature.properties || {};
+          const country = String(properties.country || "").toLowerCase();
+          const countryCode = String(properties.countrycode || "").toUpperCase();
+          return countryCode === "VN" || country.includes("vietnam") || country.includes("việt nam");
+        });
+
+        if (!vietnamFeatures.length) {
+          const empty = document.createElement("div");
+          empty.className = "address-edit-empty";
+          empty.textContent = "Không tìm thấy gợi ý trên bản đồ. Bạn vẫn có thể nhập địa chỉ thủ công rồi lưu.";
+          suggestions.append(empty);
+          suggestions.hidden = false;
+          return;
+        }
+
+        vietnamFeatures.forEach((feature) => {
+          const address = placeAddress(feature.properties || {});
+          if (!address) return;
+          const option = document.createElement("button");
+          option.type = "button";
+          option.className = "address-edit-option";
+          option.setAttribute("role", "option");
+          option.textContent = address;
+          option.addEventListener("click", () => {
+            input.value = address;
+            suggestions.hidden = true;
+            const coordinates = feature.geometry?.coordinates;
+            if (Array.isArray(coordinates) && coordinates.length >= 2) {
+              const [lon, lat] = coordinates.map(Number);
+              if (Number.isFinite(lat) && Number.isFinite(lon)) {
+                const pad = 0.004;
+                const bounds = `${lon - pad},${lat - pad},${lon + pad},${lat + pad}`;
+                map.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bounds)}&layer=mapnik&marker=${encodeURIComponent(`${lat},${lon}`)}`;
+                map.hidden = false;
+                return;
+              }
+            }
+            map.hidden = true;
+            map.removeAttribute("src");
+            input.focus();
+          });
+          suggestions.append(option);
+        });
+        suggestions.hidden = !suggestions.childElementCount;
+      };
+
+      input.addEventListener("input", () => {
+        window.clearTimeout(timer);
+        controller?.abort();
+        map.hidden = true;
+        map.removeAttribute("src");
+        const query = input.value.trim();
+        if (query.length < 3) {
+          suggestions.hidden = true;
+          return;
+        }
+        timer = window.setTimeout(async () => {
+          controller = new AbortController();
+          try {
+            const endpoint = new URL("https://photon.komoot.io/api/");
+            endpoint.searchParams.set("q", query);
+            endpoint.searchParams.set("limit", "6");
+            endpoint.searchParams.set("lang", "default");
+            endpoint.searchParams.set("lat", "16.0");
+            endpoint.searchParams.set("lon", "106.0");
+            const response = await fetch(endpoint, {
+              signal: controller.signal,
+              headers: { Accept: "application/json" }
+            });
+            if (!response.ok) throw new Error("Không thể tải gợi ý địa chỉ.");
+            const result = await response.json();
+            showSuggestions(Array.isArray(result.features) ? result.features : []);
+          } catch (error) {
+            if (error.name === "AbortError") return;
+            suggestions.replaceChildren();
+            const empty = document.createElement("div");
+            empty.className = "address-edit-empty";
+            empty.textContent = "Không tải được gợi ý. Bạn vẫn có thể nhập địa chỉ thủ công.";
+            suggestions.append(empty);
+            suggestions.hidden = false;
+          }
+        }, 300);
+      });
+
+      document.addEventListener("click", (event) => {
+        if (!event.target.closest(".address-edit-wrap")) suggestions.hidden = true;
+      });
+    })();
+  </script>
 </body>
 </html>
