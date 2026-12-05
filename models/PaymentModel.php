@@ -84,26 +84,52 @@ class PaymentModel extends BaseModel
         ];
     }
 
-    public function refreshStatus(int $orderId): bool
+    public function refreshStatus(int $orderId, bool $force = false): bool
     {
         $payment = $this->findPayment($orderId);
         if (!$payment) return false;
         if ($payment['status'] === 'paid') return true;
-        $recentCheck = $this->pdo->prepare(
-            'SELECT 1 FROM order_payments
-             WHERE order_id = :order_id
-               AND last_checked_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 8 SECOND)
-             LIMIT 1'
-        );
-        $recentCheck->execute(['order_id' => $orderId]);
-        if ($recentCheck->fetchColumn()) return false;
+        if (!$force) {
+            $recentCheck = $this->pdo->prepare(
+                'SELECT 1 FROM order_payments
+                 WHERE order_id = :order_id
+                   AND last_checked_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 8 SECOND)
+                 LIMIT 1'
+            );
+            $recentCheck->execute(['order_id' => $orderId]);
+            if ($recentCheck->fetchColumn()) return false;
+        }
         $this->pdo->prepare('UPDATE order_payments SET last_checked_at = CURRENT_TIMESTAMP WHERE order_id = :order_id')->execute(['order_id' => $orderId]);
         $data = $this->request('GET', '/v2/payment-requests/' . rawurlencode((string) $orderId));
-        if (($data['status'] ?? '') !== 'PAID' || (int) ($data['amountPaid'] ?? 0) !== (int) round((float) $payment['total_amount'])) {
+        $paidAmount = array_key_exists('amountPaid', $data)
+            ? (int) $data['amountPaid']
+            : (int) ($data['amount'] ?? 0);
+        if (($data['status'] ?? '') !== 'PAID' || $paidAmount !== (int) round((float) $payment['total_amount'])) {
             return false;
         }
         $this->markPaid($orderId, (int) $payment['total_amount']);
         return true;
+    }
+
+    public function refreshPendingPayments(int $limit = 30): int
+    {
+        $statement = $this->pdo->prepare(
+            "SELECT op.order_id
+             FROM order_payments op
+             INNER JOIN orders o ON o.order_id = op.order_id
+             WHERE op.status = 'pending' AND o.status NOT IN ('cancelled')
+             ORDER BY op.order_id DESC LIMIT " . max(1, min((int) $limit, 100))
+        );
+        $statement->execute();
+        $refreshed = 0;
+        foreach ($statement->fetchAll() as $payment) {
+            try {
+                if ($this->refreshStatus((int) $payment['order_id'], true)) $refreshed++;
+            } catch (Throwable $exception) {
+                error_log('HHDM payment refresh failed for order ' . (int) $payment['order_id'] . ': ' . $exception->getMessage());
+            }
+        }
+        return $refreshed;
     }
 
     public function isCancelledAtProvider(int $orderId): bool
@@ -123,7 +149,10 @@ class PaymentModel extends BaseModel
         $data = $this->request('GET', '/v2/payment-requests/' . rawurlencode((string) $orderId));
         $providerStatus = (string) ($data['status'] ?? '');
         if ($providerStatus === 'PAID') {
-            if ((int) ($data['amountPaid'] ?? 0) === (int) round((float) $payment['total_amount'])) {
+            $paidAmount = array_key_exists('amountPaid', $data)
+                ? (int) $data['amountPaid']
+                : (int) ($data['amount'] ?? 0);
+            if ($paidAmount === (int) round((float) $payment['total_amount'])) {
                 $this->markPaid($orderId, (int) $payment['total_amount']);
                 return 'paid';
             }
@@ -154,7 +183,19 @@ class PaymentModel extends BaseModel
             $parts[] = $key . '=' . (is_bool($value) ? ($value ? '1' : '0') : (is_scalar($value) ? (string) $value : ''));
         }
         $expected = hash_hmac('sha256', implode('&', $parts), PAYOS_CHECKSUM_KEY);
-        if (!hash_equals($expected, (string) $payload['signature'])) return false;
+        if (!hash_equals($expected, (string) $payload['signature'])) {
+            $jsonParts = [];
+            foreach ($dataKeys as $key) {
+                $value = $data[$key];
+                if (is_bool($value)) $value = $value ? 'true' : 'false';
+                elseif (is_array($value)) $value = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                elseif (is_scalar($value)) $value = (string) $value;
+                else $value = '';
+                $jsonParts[] = $key . '=' . $value;
+            }
+            $expectedJson = hash_hmac('sha256', implode('&', $jsonParts), PAYOS_CHECKSUM_KEY);
+            if (!hash_equals($expectedJson, (string) $payload['signature'])) return false;
+        }
         if (($payload['success'] ?? false) !== true || ($data['code'] ?? '') !== '00') return true;
 
         $orderId = (int) ($data['orderCode'] ?? 0);
@@ -170,7 +211,7 @@ class PaymentModel extends BaseModel
         $statement = $this->pdo->prepare(
             "SELECT 1 FROM orders o INNER JOIN order_payments op ON op.order_id = o.order_id
              WHERE o.order_id = :order_id AND o.user_id = :user_id
-               AND o.status IN ('confirmed', 'shipping', 'completed') AND op.status = 'paid' LIMIT 1"
+               AND op.status = 'paid' LIMIT 1"
         );
         $statement->execute(['order_id' => $orderId, 'user_id' => $userId]);
         return (bool) $statement->fetchColumn();
@@ -202,7 +243,7 @@ class PaymentModel extends BaseModel
             $lock = $this->pdo->prepare('SELECT status, total_amount FROM orders WHERE order_id = :order_id FOR UPDATE');
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
-            if (!$order || !in_array($order['status'], ['pending', 'completed'], true)
+            if (!$order || !in_array($order['status'], ['pending', 'confirmed', 'shipping', 'completed'], true)
                 || (int) round((float) $order['total_amount']) !== $amount) {
                 throw new DomainException('Payment amount does not match the order.');
             }

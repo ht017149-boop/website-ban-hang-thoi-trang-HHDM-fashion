@@ -116,6 +116,13 @@ class AdminController
     private function showOrders(): void
     {
         $showArchivedOrders = (string) ($_GET['archived'] ?? '') === '1';
+        if (!$showArchivedOrders) {
+            try {
+                (new PaymentModel())->refreshPendingPayments();
+            } catch (Throwable $exception) {
+                error_log('HHDM admin payment sync failed: ' . $exception->getMessage());
+            }
+        }
         $orders = (new OrderModel())->getAdminOrders($showArchivedOrders);
         $currentPage = 'orders';
         $flash = $this->takeFlash();
