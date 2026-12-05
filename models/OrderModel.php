@@ -415,8 +415,8 @@ class OrderModel extends BaseModel
         $address = trim((string) ($details['address'] ?? ''));
         if ($recipient === '' || mb_strlen($recipient) > 150
             || !preg_match('/^[0-9+().\s-]{8,20}$/', $phone)
-            || $address === '' || mb_strlen($address) > 500) {
-            throw new InvalidArgumentException('Thông tin người nhận, số điện thoại hoặc địa chỉ chưa hợp lệ.');
+            || mb_strlen($address) < 10 || mb_strlen($address) > 500) {
+            throw new InvalidArgumentException('Vui lòng nhập đầy đủ địa chỉ nhận hàng, gồm số nhà/đường, phường/xã, quận/huyện và tỉnh/thành.');
         }
         $statement = $this->pdo->prepare(
             "UPDATE orders SET recipient_name = :recipient, recipient_phone = :phone, shipping_address = :address
@@ -430,7 +430,20 @@ class OrderModel extends BaseModel
             'order_id' => $orderId,
             'user_id' => $userId,
         ]);
-        return $statement->rowCount() === 1;
+        if ($statement->rowCount() === 1) return true;
+
+        $check = $this->pdo->prepare(
+            "SELECT recipient_name, recipient_phone, shipping_address
+             FROM orders
+             WHERE order_id = :order_id AND user_id = :user_id AND status IN ('pending', 'confirmed')
+               AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
+        );
+        $check->execute(['order_id' => $orderId, 'user_id' => $userId]);
+        $saved = $check->fetch();
+        return (bool) $saved
+            && trim((string) $saved['recipient_name']) === $recipient
+            && trim((string) $saved['recipient_phone']) === $phone
+            && trim((string) $saved['shipping_address']) === $address;
     }
 
     public function reviewCancellationRequest(int $orderId, bool $approve, string $adminNote = ''): bool

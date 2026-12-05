@@ -120,7 +120,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
             <label>Người nhận<input name="recipient" maxlength="150" value="<?= $escape($order['recipient_name']) ?>" required></label>
             <label>Số điện thoại<input name="phone" maxlength="20" value="<?= $escape($order['recipient_phone']) ?>" required></label>
-            <label>Địa chỉ<textarea name="address" maxlength="500" required><?= $escape($order['shipping_address']) ?></textarea></label>
+            <label>Địa chỉ (nhập tay)<textarea name="address" maxlength="500" minlength="10" autocomplete="street-address" placeholder="Ví dụ: 12 ngõ 45 Nguyễn Trãi, Phường..., Quận..., Thành phố Hà Nội" required><?= $escape($order['shipping_address']) ?></textarea></label>
             <button class="button" type="submit">Lưu thông tin nhận hàng</button>
           </form>
         <?php endif; ?>
