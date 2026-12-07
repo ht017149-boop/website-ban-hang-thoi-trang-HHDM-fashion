@@ -145,7 +145,7 @@ class AdminController
             $updated = $orders->setOrderArchived($orderId, $action === 'archive_order');
             $_SESSION['admin_flash'] = $updated
                 ? ($action === 'archive_order' ? 'Đã lưu trữ đơn. Lịch sử vẫn được giữ trong mục đơn lưu trữ.' : 'Đã khôi phục đơn về danh sách chính.')
-                : 'Chỉ có thể lưu trữ hoặc khôi phục đơn đã giao hoặc đã hủy.';
+                : 'Chỉ có thể lưu trữ hoặc khôi phục đơn đã giao/đã hủy và không có yêu cầu trả hàng đang xử lý.';
             $redirectArchived = $action === 'restore_order' ? '1' : '0';
             header('Location: index.php?page=admin-orders&archived=' . $redirectArchived);
             exit;
@@ -212,6 +212,38 @@ class AdminController
             $_SESSION['admin_flash'] = $updated
                 ? ($decision === 'approve' ? 'Đã hủy đơn, cập nhật tồn kho và ghi nhận hoàn tiền nếu cần.' : 'Đã từ chối yêu cầu hủy đơn.')
                 : 'Không thể xử lý yêu cầu hủy. Hãy kiểm tra trạng thái đơn và ghi chú.';
+            header('Location: index.php?page=admin-orders');
+            exit;
+        }
+        if ($action === 'review_return_request') {
+            $decision = (string) ($_POST['decision'] ?? '');
+            if (!in_array($decision, ['approve', 'reject'], true)) {
+                $_SESSION['admin_flash'] = 'Thao tác duyệt trả hàng không hợp lệ.';
+                header('Location: index.php?page=admin-orders');
+                exit;
+            }
+            try {
+                $updated = $orders->reviewReturnRequest(
+                    $orderId,
+                    $decision === 'approve',
+                    (string) ($_POST['admin_note'] ?? '')
+                );
+            } catch (InvalidArgumentException $exception) {
+                $updated = false;
+            }
+            $_SESSION['admin_flash'] = $updated
+                ? ($decision === 'approve'
+                    ? 'Đã duyệt yêu cầu trả hàng. Chờ nhận lại hàng trước khi hoàn tiền.'
+                    : 'Đã từ chối yêu cầu trả hàng.')
+                : 'Không thể xử lý yêu cầu trả hàng. Hãy kiểm tra trạng thái đơn và ghi chú.';
+            header('Location: index.php?page=admin-orders');
+            exit;
+        }
+        if ($action === 'receive_return') {
+            $updated = $orders->markReturnReceived($orderId);
+            $_SESSION['admin_flash'] = $updated
+                ? 'Đã xác nhận nhận hàng trả lại, cập nhật tồn kho và chuyển sang chờ hoàn tiền.'
+                : 'Không thể xác nhận hàng trả lại. Chỉ xác nhận khi yêu cầu đã được duyệt.';
             header('Location: index.php?page=admin-orders');
             exit;
         }

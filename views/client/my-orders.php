@@ -65,7 +65,16 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             : (strpos($imageValue, 'assets/uploads/') === 0
               ? BASE_URL . $imageValue
               : ($imageValue !== '' ? 'https://images.unsplash.com/' . $imageValue . '?auto=format&fit=crop&w=240&q=80' : ''));
-          $statusLabel = $statusLabels[$order['status']] ?? $order['status'];
+          $returnStatus = (string) ($order['return_request_status'] ?? 'none');
+          $statusLabel = $returnStatus === 'completed'
+            ? 'Đã hoàn tiền'
+            : ($returnStatus === 'requested'
+              ? 'Đang yêu cầu trả hàng'
+              : ($returnStatus === 'approved'
+                ? 'Đã duyệt trả hàng'
+                : ($returnStatus === 'received'
+                  ? 'Đang hoàn tiền'
+                  : ($statusLabels[$order['status']] ?? $order['status']))));
         ?>
           <article class="order-card">
             <a class="order-summary" href="index.php?page=my_order_detail&amp;order_id=<?= (int) $order['order_id'] ?>">
