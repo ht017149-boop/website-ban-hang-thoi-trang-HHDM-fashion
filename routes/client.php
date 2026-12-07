@@ -41,6 +41,12 @@ return static function (): void {
         case "request_order_cancellation":
             (new HomeController())->requestOrderCancellation();
             return;
+        case "request_order_return":
+            (new HomeController())->requestOrderReturn();
+            return;
+        case "submit_order_review":
+            (new HomeController())->submitOrderReview();
+            return;
         case "update_order_details":
             (new HomeController())->updateOrderDetails();
             return;

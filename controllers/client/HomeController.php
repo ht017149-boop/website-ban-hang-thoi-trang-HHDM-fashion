@@ -259,6 +259,82 @@ class HomeController
         exit;
     }
 
+    public function requestOrderReturn(): void
+    {
+        $userId = (int) ($_SESSION['user']['user_id'] ?? 0);
+        if ($userId < 1) {
+            header('Location: index.php?page=login');
+            exit;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST'
+            || empty($_SESSION['csrf_token'])
+            || !hash_equals((string) $_SESSION['csrf_token'], (string) ($_POST['csrf_token'] ?? ''))) {
+            http_response_code(400);
+            exit('Yêu cầu không hợp lệ hoặc phiên làm việc đã hết hạn.');
+        }
+
+        try {
+            $orderId = (int) ($_POST['order_id'] ?? 0);
+            $requested = (new OrderModel())->requestReturnByUser(
+                $orderId,
+                $userId,
+                (string) ($_POST['reason'] ?? ''),
+                [
+                    'bank_name' => $_POST['bank_name'] ?? '',
+                    'account_name' => $_POST['account_name'] ?? '',
+                    'account_number' => $_POST['account_number'] ?? '',
+                ]
+            );
+            $_SESSION['client_order_flash'] = $requested
+                ? 'Đã gửi yêu cầu trả hàng. Cửa hàng sẽ xem xét và phản hồi trong chi tiết đơn hàng.'
+                : 'Không thể gửi yêu cầu. Chỉ hỗ trợ yêu cầu trong 7 ngày từ ngày giao và đơn chưa được hoàn tiền.';
+        } catch (InvalidArgumentException $exception) {
+            $_SESSION['client_order_flash'] = $exception->getMessage();
+        }
+        header('Location: index.php?page=my_order_detail&order_id=' . (int) ($_POST['order_id'] ?? 0));
+        exit;
+    }
+
+    public function submitOrderReview(): void
+    {
+        $userId = (int) ($_SESSION['user']['user_id'] ?? 0);
+        if ($userId < 1) {
+            header('Location: index.php?page=login');
+            exit;
+        }
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST'
+            || empty($_SESSION['csrf_token'])
+            || !hash_equals((string) $_SESSION['csrf_token'], (string) ($_POST['csrf_token'] ?? ''))) {
+            http_response_code(400);
+            exit('Yêu cầu không hợp lệ hoặc phiên làm việc đã hết hạn.');
+        }
+
+        $orderId = (int) ($_POST['order_id'] ?? 0);
+        try {
+            $submitted = (new OrderModel())->submitOrderReview(
+                $orderId,
+                $userId,
+                (int) ($_POST['product_id'] ?? 0),
+                (int) ($_POST['rating'] ?? 0),
+                (string) ($_POST['content'] ?? '')
+            );
+            $_SESSION['client_order_flash'] = $submitted
+                ? 'Cảm ơn bạn đã gửi đánh giá sản phẩm.'
+                : 'Chưa thể gửi đánh giá. Chỉ có thể đánh giá sản phẩm trong đơn đã hoàn thành và chưa trả hàng.';
+        } catch (InvalidArgumentException $exception) {
+            $_SESSION['client_order_flash'] = $exception->getMessage();
+        } catch (PDOException $exception) {
+            if ($exception->getCode() === '23000') {
+                $_SESSION['client_order_flash'] = 'Bạn đã đánh giá sản phẩm này trong đơn hàng.';
+            } else {
+                error_log('HHDM order review submission failed: ' . $exception->getMessage());
+                $_SESSION['client_order_flash'] = 'Chưa thể gửi đánh giá lúc này. Vui lòng thử lại.';
+            }
+        }
+        header('Location: index.php?page=my_order_detail&order_id=' . $orderId);
+        exit;
+    }
+
     public function updateOrderDetails(): void
     {
         $userId = (int) ($_SESSION['user']['user_id'] ?? 0);

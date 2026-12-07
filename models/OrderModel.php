@@ -17,12 +17,56 @@ class OrderModel extends BaseModel
     ];
 
     private static bool $workflowSchemaEnsured = false;
+    private static bool $reviewSchemaEnsured = false;
 
     public function __construct()
     {
         parent::__construct();
         $this->ensureWorkflowSchema();
+        $this->ensureReviewSchema();
         (new CouponModel())->ensureSchema();
+    }
+
+    private function ensureReviewSchema(): void
+    {
+        if (self::$reviewSchemaEnsured) return;
+        $columns = $this->pdo->prepare(
+            "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'comments'"
+        );
+        $columns->execute();
+        $knownColumns = array_fill_keys($columns->fetchAll(PDO::FETCH_COLUMN), true);
+        if (!$knownColumns) {
+            throw new RuntimeException('The comments table is missing. Create the comments table before enabling order reviews.');
+        }
+        if (!isset($knownColumns['order_id'])) {
+            try {
+                $this->pdo->exec('ALTER TABLE comments ADD COLUMN order_id BIGINT UNSIGNED NULL');
+            } catch (PDOException $exception) {
+                if ($exception->getCode() !== '42S21' && (int) ($exception->errorInfo[1] ?? 0) !== 1060) {
+                    throw new RuntimeException('Order review database columns are missing. Run database/add_order_reviews.sql.', 0, $exception);
+                }
+            }
+        }
+
+        $index = $this->pdo->prepare(
+            "SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'comments'
+               AND INDEX_NAME = 'uq_comments_order_product_user' LIMIT 1"
+        );
+        $index->execute();
+        if (!$index->fetchColumn()) {
+            try {
+                $this->pdo->exec(
+                    'ALTER TABLE comments ADD UNIQUE INDEX uq_comments_order_product_user (order_id, product_id, user_id)'
+                );
+            } catch (PDOException $exception) {
+                if ((int) ($exception->errorInfo[1] ?? 0) !== 1061) {
+                    throw new RuntimeException('Order review database index is missing. Run database/add_order_reviews.sql.', 0, $exception);
+                }
+            }
+        }
+        self::$reviewSchemaEnsured = true;
     }
 
     private function ensureWorkflowSchema(): void
@@ -38,6 +82,15 @@ class OrderModel extends BaseModel
             'refund_note' => 'VARCHAR(500) NULL',
             'cod_collected_at' => 'DATETIME NULL',
             'archived_at' => 'DATETIME NULL',
+            'return_request_status' => "VARCHAR(20) NOT NULL DEFAULT 'none'",
+            'return_reason' => 'VARCHAR(500) NULL',
+            'return_requested_at' => 'DATETIME NULL',
+            'return_reviewed_at' => 'DATETIME NULL',
+            'return_admin_note' => 'VARCHAR(500) NULL',
+            'return_received_at' => 'DATETIME NULL',
+            'return_bank_name' => 'VARCHAR(100) NULL',
+            'return_account_name' => 'VARCHAR(150) NULL',
+            'return_account_number' => 'VARCHAR(30) NULL',
         ];
         $existing = $this->pdo->prepare(
             'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
@@ -382,7 +435,7 @@ class OrderModel extends BaseModel
             if ($productIds) {
                 $this->pdo->exec('UPDATE products p SET p.stock_quantity = (SELECT COALESCE(SUM(pv.stock_quantity),0) FROM product_variants pv WHERE pv.product_id=p.product_id AND pv.status=\'active\') WHERE p.product_id IN (' . implode(',', array_unique($productIds)) . ')');
             }
-            $this->pdo->prepare("UPDATE orders SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
+            $this->pdo->prepare("UPDATE orders SET status = 'cancelled', archived_at = CURRENT_TIMESTAMP WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
             $this->pdo->prepare("UPDATE order_payments SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
             $this->releaseOrderPromotions($orderId, $orderRow['coupon_id'] !== null ? (int) $orderRow['coupon_id'] : null);
             $this->pdo->commit();
@@ -406,6 +459,161 @@ class OrderModel extends BaseModel
         );
         $statement->execute(['reason' => $reason, 'order_id' => $orderId, 'user_id' => $userId]);
         return $statement->rowCount() === 1;
+    }
+
+    public function submitOrderReview(int $orderId, int $userId, int $productId, int $rating, string $content): bool
+    {
+        $content = trim($content);
+        if ($rating < 1 || $rating > 5 || mb_strlen($content) < 5 || mb_strlen($content) > 2000) {
+            throw new InvalidArgumentException('Vui lòng chọn số sao từ 1 đến 5 và nhập nhận xét từ 5 đến 2.000 ký tự.');
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $orderLock = $this->pdo->prepare(
+                "SELECT status, return_request_status FROM orders
+                 WHERE order_id = :order_id AND user_id = :user_id FOR UPDATE"
+            );
+            $orderLock->execute(['order_id' => $orderId, 'user_id' => $userId]);
+            $order = $orderLock->fetch();
+            if (!$order || $order['status'] !== 'completed'
+                || in_array($order['return_request_status'], ['requested', 'approved', 'received', 'completed'], true)) {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            $item = $this->pdo->prepare(
+                'SELECT 1 FROM order_items WHERE order_id = :order_id AND product_id = :product_id LIMIT 1'
+            );
+            $item->execute(['order_id' => $orderId, 'product_id' => $productId]);
+            if (!$item->fetchColumn()) {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            $existing = $this->pdo->prepare(
+                'SELECT 1 FROM comments WHERE order_id = :order_id AND product_id = :product_id AND user_id = :user_id LIMIT 1'
+            );
+            $existing->execute(['order_id' => $orderId, 'product_id' => $productId, 'user_id' => $userId]);
+            if ($existing->fetchColumn()) {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            $insert = $this->pdo->prepare(
+                'INSERT INTO comments (user_id, product_id, order_id, content, rating)
+                 VALUES (:user_id, :product_id, :order_id, :content, :rating)'
+            );
+            $insert->execute([
+                'user_id' => $userId,
+                'product_id' => $productId,
+                'order_id' => $orderId,
+                'content' => $content,
+                'rating' => $rating,
+            ]);
+            $this->pdo->commit();
+            return true;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $exception;
+        }
+    }
+
+    public function requestReturnByUser(int $orderId, int $userId, string $reason, array $bankDetails = []): bool
+    {
+        $reason = trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw new InvalidArgumentException('Vui lòng nhập lý do trả hàng (tối đa 500 ký tự).');
+        }
+
+        $bankName = trim((string) ($bankDetails['bank_name'] ?? ''));
+        $accountName = trim((string) ($bankDetails['account_name'] ?? ''));
+        $accountNumber = trim((string) ($bankDetails['account_number'] ?? ''));
+        $paymentMethodLookup = $this->pdo->prepare(
+            "SELECT payment_method FROM orders
+             WHERE order_id = :order_id AND user_id = :user_id AND status = 'completed'"
+        );
+        $paymentMethodLookup->execute(['order_id' => $orderId, 'user_id' => $userId]);
+        $paymentMethod = $paymentMethodLookup->fetchColumn();
+        if ($paymentMethod === 'cod'
+            && (mb_strlen($bankName) < 2 || mb_strlen($bankName) > 100
+                || mb_strlen($accountName) < 2 || mb_strlen($accountName) > 150
+                || !preg_match('/^[0-9]{6,30}$/', $accountNumber))) {
+            throw new InvalidArgumentException('Thông tin ngân hàng chưa hợp lệ. Số tài khoản cần từ 6 đến 30 chữ số.');
+        }
+        if ($paymentMethod !== 'cod') {
+            $bankName = $accountName = $accountNumber = '';
+        }
+
+        $statement = $this->pdo->prepare(
+            "UPDATE orders SET return_request_status = 'requested', return_reason = :reason,
+                    return_requested_at = CURRENT_TIMESTAMP, return_reviewed_at = NULL,
+                    return_admin_note = NULL, return_received_at = NULL,
+                    return_bank_name = :bank_name, return_account_name = :account_name,
+                   return_account_number = :account_number, archived_at = NULL
+             WHERE order_id = :order_id AND user_id = :user_id AND status = 'completed'
+               AND delivered_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)
+               AND return_request_status IN ('none', 'rejected') AND refund_status = 'none'"
+        );
+        $statement->execute([
+            'reason' => $reason,
+            'bank_name' => $bankName !== '' ? $bankName : null,
+            'account_name' => $accountName !== '' ? $accountName : null,
+            'account_number' => $accountNumber !== '' ? $accountNumber : null,
+            'order_id' => $orderId,
+            'user_id' => $userId,
+        ]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function reviewReturnRequest(int $orderId, bool $approve, string $adminNote = ''): bool
+    {
+        $adminNote = trim($adminNote);
+        if (mb_strlen($adminNote) > 500) {
+            throw new InvalidArgumentException('Ghi chú admin tối đa 500 ký tự.');
+        }
+        $status = $approve ? 'approved' : 'rejected';
+        $statement = $this->pdo->prepare(
+            "UPDATE orders SET return_request_status = :status, return_reviewed_at = CURRENT_TIMESTAMP,
+                    return_admin_note = :note
+             WHERE order_id = :order_id AND status = 'completed' AND return_request_status = 'requested'"
+        );
+        $statement->execute([
+            'status' => $status,
+            'note' => $adminNote !== '' ? $adminNote : null,
+            'order_id' => $orderId,
+        ]);
+        return $statement->rowCount() === 1;
+    }
+
+    public function markReturnReceived(int $orderId): bool
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $lock = $this->pdo->prepare(
+                'SELECT status, return_request_status, refund_status FROM orders WHERE order_id = :order_id FOR UPDATE'
+            );
+            $lock->execute(['order_id' => $orderId]);
+            $order = $lock->fetch();
+            if (!$order || $order['status'] !== 'completed'
+                || $order['return_request_status'] !== 'approved' || $order['refund_status'] !== 'none') {
+                $this->pdo->rollBack();
+                return false;
+            }
+
+            $this->restoreOrderStock($orderId);
+            $update = $this->pdo->prepare(
+                "UPDATE orders SET return_request_status = 'received', return_received_at = CURRENT_TIMESTAMP,
+                        refund_status = 'pending'
+                 WHERE order_id = :order_id AND return_request_status = 'approved'"
+            );
+            $update->execute(['order_id' => $orderId]);
+            $this->pdo->commit();
+            return $update->rowCount() === 1;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $exception;
+        }
     }
 
     public function updateDeliveryDetailsByUser(int $orderId, int $userId, array $details): bool
@@ -472,7 +680,7 @@ class OrderModel extends BaseModel
                 $update = $this->pdo->prepare(
                     "UPDATE orders SET status = 'cancelled', cancel_request_status = 'approved',
                             cancel_reviewed_at = CURRENT_TIMESTAMP, cancel_admin_note = :note,
-                            refund_status = :refund_status
+                            refund_status = :refund_status, archived_at = CURRENT_TIMESTAMP
                      WHERE order_id = :order_id"
                 );
                 $update->execute([
@@ -522,7 +730,7 @@ class OrderModel extends BaseModel
             $update = $this->pdo->prepare(
                 "UPDATE orders SET status = 'cancelled', cancel_request_status = 'admin_cancelled',
                         cancel_reason = :reason, cancel_reviewed_at = CURRENT_TIMESTAMP, cancel_admin_note = :admin_note,
-                        refund_status = :refund_status
+                        refund_status = :refund_status, archived_at = CURRENT_TIMESTAMP
                  WHERE order_id = :order_id"
             );
             $update->execute(['reason' => $reason, 'admin_note' => $reason, 'refund_status' => $paid ? 'pending' : 'none', 'order_id' => $orderId]);
@@ -543,12 +751,28 @@ class OrderModel extends BaseModel
         if ($refundNote === '' || mb_strlen($refundNote) > 500) {
             throw new InvalidArgumentException('Nhập mã giao dịch hoặc ghi chú xác nhận hoàn tiền (tối đa 500 ký tự).');
         }
-        $statement = $this->pdo->prepare(
-            "UPDATE orders SET refund_status = 'refunded', refund_note = :note
-             WHERE order_id = :order_id AND status = 'cancelled' AND refund_status = 'pending'"
-        );
-        $statement->execute(['note' => $refundNote, 'order_id' => $orderId]);
-        return $statement->rowCount() === 1;
+        $this->pdo->beginTransaction();
+        try {
+            $update = $this->pdo->prepare(
+                "UPDATE orders SET refund_status = 'refunded', refund_note = :note,
+                        return_request_status = CASE WHEN return_request_status = 'received' THEN 'completed' ELSE return_request_status END
+                 WHERE order_id = :order_id AND refund_status = 'pending'
+                   AND (status = 'cancelled' OR (status = 'completed' AND return_request_status = 'received'))"
+            );
+            $update->execute(['note' => $refundNote, 'order_id' => $orderId]);
+            if ($update->rowCount() !== 1) {
+                $this->pdo->rollBack();
+                return false;
+            }
+            $this->pdo->prepare(
+                "UPDATE order_payments SET status = 'refunded' WHERE order_id = :order_id AND status = 'paid'"
+            )->execute(['order_id' => $orderId]);
+            $this->pdo->commit();
+            return true;
+        } catch (Throwable $exception) {
+            if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+            throw $exception;
+        }
     }
 
     public function setOrderArchived(int $orderId, bool $archived): bool
@@ -556,7 +780,8 @@ class OrderModel extends BaseModel
         if ($archived) {
             $statement = $this->pdo->prepare(
                 "UPDATE orders SET archived_at = CURRENT_TIMESTAMP
-                 WHERE order_id = :order_id AND status IN ('cancelled', 'completed') AND archived_at IS NULL"
+                 WHERE order_id = :order_id AND status IN ('cancelled', 'completed') AND archived_at IS NULL
+                   AND return_request_status NOT IN ('requested', 'approved', 'received')"
             );
         } else {
             $statement = $this->pdo->prepare(
@@ -591,13 +816,15 @@ class OrderModel extends BaseModel
                     o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
                     o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
                     o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
+                    o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
                     op.status AS payment_status, op.paid_at
              FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
              WHERE o.user_id = :user_id ORDER BY o.order_date DESC, o.order_id DESC'
         );
         $statement->execute(['user_id' => $userId]);
         $orders = $statement->fetchAll();
-        return $this->attachOrderDetails($orders);
+        return $this->attachOrderDetails($orders, true);
     }
 
     public function getOrderForUser(int $orderId, int $userId): ?array
@@ -609,24 +836,34 @@ class OrderModel extends BaseModel
                     o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
                     o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
                     o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
+                    o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
                     op.status AS payment_status, op.paid_at
              FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
              WHERE o.order_id = :order_id AND o.user_id = :user_id'
         );
         $statement->execute(['order_id' => $orderId, 'user_id' => $userId]);
-        $orders = $this->attachOrderDetails($statement->fetchAll());
+        $orders = $this->attachOrderDetails($statement->fetchAll(), true);
         return $orders[0] ?? null;
     }
 
     public function getAdminOrders(bool $includeArchived = false): array
     {
         $this->issueLateDeliveryVouchers();
+        if (!$includeArchived) {
+            $this->pdo->exec(
+                "UPDATE orders SET archived_at = CURRENT_TIMESTAMP
+                 WHERE status = 'cancelled' AND archived_at IS NULL"
+            );
+        }
         $archiveCondition = $includeArchived ? 'o.archived_at IS NOT NULL' : 'o.archived_at IS NULL';
         $orders = $this->pdo->query(
             'SELECT o.order_id, o.order_date, o.total_amount, o.status, o.payment_method, o.shipping_address, o.recipient_name,
                     o.recipient_phone, o.expected_delivery_from, o.expected_delivery_to, o.shipping_company,
                     o.tracking_number, o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason,
                     o.cancel_requested_at, o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at, o.archived_at,
+                    o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
+                    o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
                     op.status AS payment_status, op.paid_at, u.full_name, u.email
              FROM orders o INNER JOIN users u ON u.user_id = o.user_id
              LEFT JOIN order_payments op ON op.order_id = o.order_id
@@ -709,7 +946,7 @@ class OrderModel extends BaseModel
         }
     }
 
-    private function attachOrderDetails(array $orders): array
+    private function attachOrderDetails(array $orders, bool $includeReviews = false): array
     {
         if (!$orders) return [];
         $orderIds = array_map('intval', array_column($orders, 'order_id'));
@@ -725,12 +962,26 @@ class OrderModel extends BaseModel
              FROM late_delivery_vouchers v INNER JOIN products p ON p.product_id = v.product_id
              WHERE v.origin_order_id IN (' . $idList . ') ORDER BY v.issued_at'
         )->fetchAll();
+        $reviewsByOrderProduct = [];
+        if ($includeReviews) {
+            $reviews = $this->pdo->query(
+                'SELECT order_id, product_id, content, rating, created_at
+                 FROM comments WHERE order_id IN (' . $idList . ')'
+            )->fetchAll();
+            foreach ($reviews as $review) {
+                $reviewsByOrderProduct[(int) $review['order_id'] . ':' . (int) $review['product_id']] = $review;
+            }
+        }
         $itemsByOrder = $vouchersByOrder = [];
         foreach ($items as $item) $itemsByOrder[(int) $item['order_id']][] = $item;
         foreach ($vouchers as $voucher) $vouchersByOrder[(int) $voucher['order_id']][] = $voucher;
         foreach ($orders as &$order) {
             $id = (int) $order['order_id'];
             $order['items'] = $itemsByOrder[$id] ?? [];
+            foreach ($order['items'] as &$item) {
+                $item['review'] = $reviewsByOrderProduct[$id . ':' . (int) $item['product_id']] ?? null;
+            }
+            unset($item);
             $order['vouchers'] = $vouchersByOrder[$id] ?? [];
         }
         unset($order);
