@@ -249,13 +249,27 @@ class AdminController
         }
         if ($action === 'mark_refunded') {
             try {
-                $updated = $orders->markOrderRefunded($orderId, (string) ($_POST['refund_note'] ?? ''));
+                $evidenceImage = '';
+                if (!empty($_FILES['refund_evidence']['tmp_name'])) {
+                    $evidenceImage = $this->storeRefundEvidence($_FILES['refund_evidence']);
+                }
+                $updated = $orders->markOrderRefunded(
+                    $orderId,
+                    (string) ($_POST['refund_note'] ?? ''),
+                    $evidenceImage
+                );
             } catch (InvalidArgumentException $exception) {
                 $updated = false;
+                $_SESSION['admin_flash'] = $exception->getMessage();
+            } catch (RuntimeException $exception) {
+                $updated = false;
+                $_SESSION['admin_flash'] = $exception->getMessage();
             }
-            $_SESSION['admin_flash'] = $updated
-                ? 'Đã ghi nhận hoàn tiền. Lưu lại mã giao dịch trong ghi chú.'
-                : 'Chưa ghi nhận hoàn tiền. Hãy nhập mã giao dịch và kiểm tra trạng thái đơn.';
+            if ($updated) {
+                $_SESSION['admin_flash'] = 'Đã ghi nhận hoàn tiền và lưu ảnh minh chứng.';
+            } elseif (empty($_SESSION['admin_flash'])) {
+                $_SESSION['admin_flash'] = 'Chưa ghi nhận hoàn tiền. Hãy nhập mã giao dịch và kiểm tra trạng thái đơn.';
+            }
             header('Location: index.php?page=admin-orders');
             exit;
         }
@@ -835,6 +849,51 @@ class AdminController
         }
 
         return 'Không thể nhận ảnh tải lên. Vui lòng chọn ảnh khác.';
+    }
+
+    private function storeRefundEvidence(array $file): string
+    {
+        $uploadError = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($uploadError !== UPLOAD_ERR_OK) {
+            throw new InvalidArgumentException($this->productUploadErrorMessage($uploadError));
+        }
+
+        $temporaryPath = (string) ($file['tmp_name'] ?? '');
+        if (!is_uploaded_file($temporaryPath)) {
+            throw new InvalidArgumentException('Tệp ảnh minh chứng không hợp lệ.');
+        }
+
+        $fileSize = filesize($temporaryPath);
+        if ($fileSize === false || $fileSize < 1 || $fileSize > 5 * 1024 * 1024) {
+            throw new InvalidArgumentException('Ảnh minh chứng phải có dung lượng tối đa 5 MB.');
+        }
+
+        $fileInfo = new finfo(FILEINFO_MIME_TYPE);
+        $mimeType = $fileInfo->file($temporaryPath);
+        $imageInfo = @getimagesize($temporaryPath);
+        $extensions = [
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/webp' => 'webp',
+        ];
+        if (!isset($extensions[$mimeType]) || $imageInfo === false || $imageInfo['mime'] !== $mimeType) {
+            throw new InvalidArgumentException('Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP hợp lệ.');
+        }
+
+        $directory = PATH_ASSETS_UPLOADS . 'refunds' . DIRECTORY_SEPARATOR;
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            throw new RuntimeException('Không thể tạo thư mục lưu ảnh minh chứng.');
+        }
+        if (!is_writable($directory)) {
+            throw new RuntimeException('Thư mục lưu ảnh minh chứng không có quyền ghi.');
+        }
+
+        $filename = bin2hex(random_bytes(16)) . '.' . $extensions[$mimeType];
+        if (!move_uploaded_file($temporaryPath, $directory . $filename)) {
+            throw new RuntimeException('Không thể lưu ảnh minh chứng hoàn tiền.');
+        }
+
+        return 'assets/uploads/refunds/' . $filename;
     }
 
     private function storeProductImage(array $file): string
