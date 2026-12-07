@@ -66,6 +66,9 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
               ? BASE_URL . $imageValue
               : ($imageValue !== '' ? 'https://images.unsplash.com/' . $imageValue . '?auto=format&fit=crop&w=240&q=80' : ''));
           $returnStatus = (string) ($order['return_request_status'] ?? 'none');
+          $canRequestReturn = $order['status'] === 'completed'
+            && in_array($returnStatus, ['none', 'rejected'], true)
+            && ($order['refund_status'] ?? 'none') === 'none';
           $statusLabel = $returnStatus === 'completed'
             ? 'Đã hoàn tiền'
             : ($returnStatus === 'requested'
@@ -90,7 +93,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
                 </span>
                 <?php if ($firstItem): ?><span class="summary-price"><?= $money($firstItem['unit_price']) ?><span class="summary-quantity">×<?= (int) $firstItem['quantity'] ?></span></span><?php endif; ?>
               </span>
-              <span class="summary-total">Tổng: <strong><?= $money($order['total_amount']) ?></strong><span class="summary-action">Xem chi tiết →</span></span>
+              <span class="summary-total">Tổng: <strong><?= $money($order['total_amount']) ?></strong><span class="summary-action"><?= $canRequestReturn ? 'Yêu cầu trả hàng →' : 'Xem chi tiết →' ?></span></span>
             </a>
           </article>
         <?php endforeach; ?>

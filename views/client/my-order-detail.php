@@ -49,6 +49,30 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .review-stars{color:#b8860b;font-size:15px;letter-spacing:2px}
     .saved-review{margin-top:10px;padding:11px;border-radius:6px;background:#f8f8f6}
     .saved-review p{margin:6px 0 0;color:#555;font-size:12px;line-height:1.6;white-space:pre-line}
+    .action-panel{margin-top:14px;border:1px solid #e5e8df;border-radius:8px;background:#fbfcfa;overflow:hidden}
+    .action-panel summary{list-style:none;display:flex;align-items:center;justify-content:space-between;padding:14px 16px;color:#3f4a36;font-weight:700;cursor:pointer}
+    .action-panel summary::-webkit-details-marker{display:none}
+    .action-panel summary:after{content:"+";font-size:18px;line-height:1}
+    .action-panel[open] summary{border-bottom:1px solid #e5e8df;background:#f5f7f1}
+    .action-panel[open] summary:after{content:"−"}
+    .action-panel-body{padding:0 16px 16px}
+    .action-panel-body>.notice:first-child{margin-top:16px}
+    .action-panel .form{margin-top:12px}
+    .review-product-name{margin:14px 0 0;padding-top:12px;border-top:1px solid #eceee8;font-size:12px}
+    .review-product-name:first-child{margin-top:0;padding-top:0;border-top:0}
+    .return-progress{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0 14px;position:relative}
+    .return-progress:before{content:"";position:absolute;top:10px;left:12.5%;right:12.5%;height:2px;background:#dde1d7}
+    .return-progress-fill{position:absolute;top:10px;left:12.5%;height:2px;background:#69775b;transition:width .2s ease}
+    .return-step{position:relative;text-align:center;color:#9a9e94;font-size:10px;line-height:1.35}
+    .return-step-dot{display:block;width:20px;height:20px;margin:0 auto 7px;border:2px solid #d8dcd2;border-radius:50%;background:#fff;position:relative;z-index:1}
+    .return-step.done{color:#4e5b43;font-weight:700}
+    .return-step.done .return-step-dot{border-color:#69775b;background:#69775b;box-shadow:inset 0 0 0 4px #fff}
+    .return-step.current{color:#69775b;font-weight:700}
+    .return-step.current .return-step-dot{border-color:#69775b;box-shadow:0 0 0 3px #edf1e8}
+    .return-rejected{margin:16px 0 12px;border:1px solid #edcaca;border-radius:7px;background:#fdf3f2;padding:11px 12px;color:#955454;font-size:12px}
+    .refund-evidence{margin-top:12px}
+    .refund-evidence strong{display:block;margin-bottom:8px;color:#4e5b43;font-size:12px}
+    .refund-evidence img{display:block;width:min(100%,420px);max-height:360px;border:1px solid #dde1d7;border-radius:8px;object-fit:contain;background:#fff;cursor:zoom-in}
     .address-edit-wrap{position:relative}
     .address-edit-suggestions{display:grid;max-height:210px;overflow-y:auto;margin-top:5px;border:1px solid #dfe3d9;border-radius:5px;background:#fff;box-shadow:0 8px 18px #25282012}
     .address-edit-suggestions[hidden]{display:none}
@@ -62,7 +86,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .voucher{margin-top:16px;padding:14px;background:#fff8e8;border:1px dashed #e4a727;border-radius:8px}
     .voucher-code{display:inline-block;margin:8px 0 4px;padding:8px 12px;background:#fff;border:1px dashed #dba326;font:bold 15px monospace;letter-spacing:.05em}
     .empty{padding:36px;text-align:center;background:#fff;border-radius:10px;color:#777}
-    @media(max-width:600px){.wrap{margin:22px auto}.card{padding:16px}.details{grid-template-columns:1fr}.order-head{align-items:flex-start}.step{font-size:10px}.item-image,.item-placeholder{width:48px;height:48px;flex-basis:48px}}
+    @media(max-width:600px){.wrap{margin:22px auto}.card{padding:16px}.details{grid-template-columns:1fr}.order-head{align-items:flex-start}.step{font-size:10px}.item-image,.item-placeholder{width:48px;height:48px;flex-basis:48px}.return-step{font-size:9px}}
   </style>
 </head>
 <body>
@@ -112,7 +136,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
           <?php
             $canReviewOrder = $order['status'] === 'completed'
               && !in_array(($order['return_request_status'] ?? 'none'), ['requested', 'approved', 'received', 'completed'], true);
-            $reviewedProducts = [];
+            $reviewPanelItems = [];
           ?>
           <?php foreach ($order['items'] as $item):
             $imageValue = (string) ($item['image_url'] ?? '');
@@ -122,43 +146,59 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
                 ? BASE_URL . $imageValue
                 : ($imageValue !== '' ? 'https://images.unsplash.com/' . $imageValue . '?auto=format&fit=crop&w=180&q=75' : ''));
             $productId = (int) $item['product_id'];
-            $showProductReview = !isset($reviewedProducts[$productId]);
-            $reviewedProducts[$productId] = true;
+            if (!isset($reviewPanelItems[$productId])) {
+              $reviewPanelItems[$productId] = $item;
+            }
           ?>
             <div class="item">
               <?php if ($imageUrl !== ''): ?><img class="item-image" src="<?= $escape($imageUrl) ?>" alt="<?= $escape($item['product_name']) ?>" loading="lazy"><?php else: ?><span class="item-placeholder" role="img" aria-label="Sản phẩm chưa có ảnh"></span><?php endif; ?>
               <div class="item-info"><div class="item-name"><?= $escape($item['product_name']) ?></div><div class="item-meta">Size <?= $escape($item['size']) ?> · Số lượng <?= (int) $item['quantity'] ?></div></div>
               <span class="item-total"><?= $money($item['subtotal']) ?></span>
             </div>
-            <?php if ($showProductReview && !empty($item['review'])): ?>
-              <?php $reviewRating = max(1, min(5, (int) $item['review']['rating'])); ?>
-              <div class="saved-review">
-                <strong>Đánh giá của bạn · <?= $escape(date('d/m/Y', strtotime((string) $item['review']['created_at']))) ?></strong>
-                <div class="review-stars" aria-label="<?= $reviewRating ?> trên 5 sao"><?= str_repeat('★', $reviewRating) . str_repeat('☆', 5 - $reviewRating) ?></div>
-                <p><?= $escape($item['review']['content']) ?></p>
-              </div>
-            <?php elseif ($showProductReview && $canReviewOrder): ?>
-              <form method="post" action="index.php?page=submit_order_review" class="form review-form">
-                <strong>Đánh giá sản phẩm</strong>
-                <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-                <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
-                <input type="hidden" name="product_id" value="<?= $productId ?>">
-                <label>Số sao
-                  <select name="rating" required>
-                    <option value="5">★★★★★ · Rất hài lòng</option>
-                    <option value="4">★★★★☆ · Hài lòng</option>
-                    <option value="3">★★★☆☆ · Bình thường</option>
-                    <option value="2">★★☆☆☆ · Chưa hài lòng</option>
-                    <option value="1">★☆☆☆☆ · Không hài lòng</option>
-                  </select>
-                </label>
-                <label>Nhận xét<textarea name="content" minlength="5" maxlength="2000" required placeholder="Chia sẻ cảm nhận về sản phẩm..."></textarea></label>
-                <button class="button" type="submit">Gửi đánh giá</button>
-              </form>
-            <?php endif; ?>
           <?php endforeach; ?>
           <div class="total"><span>Tổng thanh toán</span><strong><?= $money($order['total_amount']) ?></strong></div>
         </section>
+        <?php
+          $hasSavedReviews = false;
+          foreach ($reviewPanelItems as $reviewItem) {
+            if (!empty($reviewItem['review'])) $hasSavedReviews = true;
+          }
+        ?>
+        <?php if ($canReviewOrder || $hasSavedReviews): ?>
+          <details class="action-panel">
+            <summary>Đánh giá sản phẩm</summary>
+            <div class="action-panel-body">
+              <?php foreach ($reviewPanelItems as $reviewProductId => $reviewItem): ?>
+                <div class="review-product-name"><strong><?= $escape($reviewItem['product_name']) ?></strong></div>
+                <?php if (!empty($reviewItem['review'])): ?>
+                  <?php $reviewRating = max(1, min(5, (int) $reviewItem['review']['rating'])); ?>
+                  <div class="saved-review">
+                    <strong>Đánh giá của bạn · <?= $escape(date('d/m/Y', strtotime((string) $reviewItem['review']['created_at']))) ?></strong>
+                    <div class="review-stars" aria-label="<?= $reviewRating ?> trên 5 sao"><?= str_repeat('★', $reviewRating) . str_repeat('☆', 5 - $reviewRating) ?></div>
+                    <p><?= $escape($reviewItem['review']['content']) ?></p>
+                  </div>
+                <?php elseif ($canReviewOrder): ?>
+                  <form method="post" action="index.php?page=submit_order_review" class="form review-form">
+                    <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                    <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
+                    <input type="hidden" name="product_id" value="<?= (int) $reviewProductId ?>">
+                    <label>Số sao
+                      <select name="rating" required>
+                        <option value="5">★★★★★ · Rất hài lòng</option>
+                        <option value="4">★★★★☆ · Hài lòng</option>
+                        <option value="3">★★★☆☆ · Bình thường</option>
+                        <option value="2">★★☆☆☆ · Chưa hài lòng</option>
+                        <option value="1">★☆☆☆☆ · Không hài lòng</option>
+                      </select>
+                    </label>
+                    <label>Nhận xét<textarea name="content" minlength="5" maxlength="2000" required placeholder="Chia sẻ cảm nhận về sản phẩm..."></textarea></label>
+                    <button class="button" type="submit">Gửi đánh giá</button>
+                  </form>
+                <?php endif; ?>
+              <?php endforeach; ?>
+            </div>
+          </details>
+        <?php endif; ?>
         <?php if (!empty($order['note'])): ?><div class="notice">Ưu đãi đã áp dụng: <?= $escape($order['note']) ?></div><?php endif; ?>
         <?php if (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
           <form method="post" action="index.php?page=update_order_details" class="form">
@@ -202,45 +242,97 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
         <?php endif; ?>
         <?php
           $returnStatus = (string) ($order['return_request_status'] ?? 'none');
-          $deliveredTimestamp = !empty($order['delivered_at']) ? strtotime((string) $order['delivered_at']) : false;
           $canRequestReturn = $order['status'] === 'completed'
             && in_array($returnStatus, ['none', 'rejected'], true)
-            && ($order['refund_status'] ?? 'none') === 'none'
-            && $deliveredTimestamp !== false
-            && $deliveredTimestamp <= time()
-            && $deliveredTimestamp >= time() - 7 * 86400;
+            && ($order['refund_status'] ?? 'none') === 'none';
         ?>
-        <?php if ($returnStatus === 'requested'): ?>
-          <div class="notice">Yêu cầu trả hàng đang chờ cửa hàng xem xét. Lý do: <?= $escape($order['return_reason'] ?? '') ?></div>
-        <?php elseif ($returnStatus === 'approved'): ?>
-          <div class="notice">Cửa hàng đã duyệt yêu cầu trả hàng. Vui lòng liên hệ cửa hàng để nhận hướng dẫn gửi hàng. Tiền sẽ được hoàn sau khi cửa hàng nhận và kiểm tra hàng.</div>
-        <?php elseif ($returnStatus === 'received'): ?>
-          <div class="notice">Cửa hàng đã nhận hàng trả lại. Yêu cầu hoàn tiền đang được xử lý.</div>
-        <?php elseif ($returnStatus === 'completed'): ?>
-          <div class="notice">Đã hoàn tiền cho yêu cầu trả hàng. <?= $escape($order['refund_note'] ?? '') ?></div>
-        <?php elseif ($returnStatus === 'rejected'): ?>
-          <div class="notice">Yêu cầu trả hàng chưa được chấp thuận. <?= $escape($order['return_admin_note'] ?? '') ?></div>
-        <?php endif; ?>
-        <?php if ($canRequestReturn): ?>
-          <form method="post" action="index.php?page=request_order_return" class="form">
-            <strong>Yêu cầu trả hàng</strong>
-            <p class="muted">Hỗ trợ trong vòng 7 ngày kể từ ngày giao. Cửa hàng sẽ duyệt trước; tiền hoàn sau khi nhận và kiểm tra hàng trả lại.</p>
-            <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
-            <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
-            <label>Lý do trả hàng
-              <textarea name="reason" maxlength="500" required placeholder="Vui lòng mô tả lý do bạn muốn trả hàng."></textarea>
-            </label>
-            <?php if (($order['payment_method'] ?? '') === 'cod'): ?>
-              <p class="muted">Đơn COD sẽ được hoàn qua chuyển khoản sau khi cửa hàng nhận hàng.</p>
-              <label>Ngân hàng<input name="bank_name" maxlength="100" required></label>
-              <label>Chủ tài khoản<input name="account_name" maxlength="150" required></label>
-              <label>Số tài khoản<input name="account_number" inputmode="numeric" pattern="[0-9]{6,30}" maxlength="30" required></label>
-            <?php else: ?>
-              <p class="muted">Đơn thanh toán trực tuyến sẽ được hoàn về phương thức thanh toán ban đầu sau khi cửa hàng nhận hàng.</p>
-            <?php endif; ?>
-            <button class="button" type="submit">Gửi yêu cầu trả hàng</button>
-            <p class="muted">Yêu cầu áp dụng cho toàn bộ sản phẩm trong đơn.</p>
-          </form>
+        <?php if ($returnStatus !== 'none' || $canRequestReturn): ?>
+          <details class="action-panel">
+            <summary>Trả hàng / hoàn tiền</summary>
+            <div class="action-panel-body">
+              <?php if ($returnStatus !== 'none'): ?>
+                <?php if ($returnStatus === 'rejected'): ?>
+                  <div class="return-rejected"><strong>Yêu cầu bị từ chối</strong><br>Lý do của cửa hàng: <?= $escape($order['return_admin_note'] ?: 'Chưa có ghi chú.') ?></div>
+                <?php else: ?>
+                  <?php
+                    $returnSteps = [
+                      'requested' => 'Đã gửi yêu cầu',
+                      'approved' => 'Cửa hàng duyệt',
+                      'received' => 'Đã nhận hàng',
+                      'completed' => 'Đã hoàn tiền',
+                    ];
+                    $returnStepKeys = array_keys($returnSteps);
+                    $returnStepIndex = array_search($returnStatus, $returnStepKeys, true);
+                    if ($returnStepIndex === false) $returnStepIndex = 0;
+                  ?>
+                  <div class="return-progress" aria-label="Tiến trình trả hàng và hoàn tiền">
+                    <?php if ($returnStepIndex > 0): ?>
+                      <span class="return-progress-fill" style="width:<?= $returnStepIndex * 25 ?>%"></span>
+                    <?php endif; ?>
+                    <?php foreach ($returnSteps as $stepIndex => $stepLabel): ?>
+                      <?php $stepNumber = array_search($stepIndex, $returnStepKeys, true); ?>
+                      <div class="return-step <?= $stepNumber < $returnStepIndex ? 'done' : ($stepNumber === $returnStepIndex ? 'current' : '') ?>">
+                        <span class="return-step-dot"></span>
+                        <?= $escape($stepLabel) ?>
+                      </div>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
+              <?php endif; ?>
+              <?php if ($returnStatus === 'requested'): ?>
+                <div class="notice">Yêu cầu trả hàng đang chờ cửa hàng xem xét. Lý do: <?= $escape($order['return_reason'] ?? '') ?></div>
+              <?php elseif ($returnStatus === 'approved'): ?>
+                <div class="notice">Cửa hàng đã duyệt yêu cầu trả hàng. Vui lòng liên hệ cửa hàng để nhận hướng dẫn gửi hàng. Tiền sẽ được hoàn sau khi cửa hàng nhận và kiểm tra hàng.</div>
+              <?php elseif ($returnStatus === 'received'): ?>
+                <div class="notice">Cửa hàng đã nhận hàng trả lại. Yêu cầu hoàn tiền đang được xử lý.</div>
+              <?php elseif ($returnStatus === 'completed'): ?>
+                <div class="notice">Đã hoàn tiền cho yêu cầu trả hàng. <?= $escape($order['refund_note'] ?? '') ?></div>
+                <?php if (!empty($order['refund_evidence_image'])):
+                  $refundEvidence = (string) $order['refund_evidence_image'];
+                  $refundEvidenceUrl = preg_match('/^https?:\/\//i', $refundEvidence)
+                    ? $refundEvidence
+                    : BASE_URL . ltrim($refundEvidence, '/');
+                ?>
+                  <div class="refund-evidence">
+                    <strong>Ảnh minh chứng hoàn tiền</strong>
+                    <a href="<?= $escape($refundEvidenceUrl) ?>" target="_blank" rel="noopener">
+                      <img src="<?= $escape($refundEvidenceUrl) ?>" alt="Ảnh minh chứng hoàn tiền" loading="lazy">
+                    </a>
+                  </div>
+                <?php endif; ?>
+              <?php elseif ($returnStatus === 'rejected'): ?>
+                <div class="notice">Yêu cầu trả hàng chưa được chấp thuận. <?= $escape($order['return_admin_note'] ?? '') ?></div>
+              <?php endif; ?>
+              <?php if ($canRequestReturn): ?>
+                <form method="post" action="index.php?page=request_order_return" class="form">
+                  <strong>Yêu cầu trả hàng</strong>
+                  <p class="muted">Hỗ trợ trong vòng 7 ngày kể từ ngày giao. Cửa hàng sẽ duyệt trước; tiền hoàn sau khi nhận và kiểm tra hàng trả lại.</p>
+                  <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                  <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
+                  <label>Lý do trả hàng
+                    <textarea name="reason" maxlength="500" required placeholder="Vui lòng mô tả lý do bạn muốn trả hàng."></textarea>
+                  </label>
+                  <?php if (($order['payment_method'] ?? '') === 'cod'): ?>
+                    <p class="muted">Đơn COD sẽ được hoàn qua chuyển khoản sau khi cửa hàng nhận hàng.</p>
+                    <label>Ngân hàng
+                      <select name="bank_name" required>
+                        <option value="">-- Chọn ngân hàng --</option>
+                        <?php foreach (OrderModel::REFUND_BANKS as $refundBank): ?>
+                          <option value="<?= $escape($refundBank) ?>"><?= $escape($refundBank) ?></option>
+                        <?php endforeach; ?>
+                      </select>
+                    </label>
+                    <label>Chủ tài khoản<input name="account_name" maxlength="150" required></label>
+                    <label>Số tài khoản<input name="account_number" inputmode="numeric" pattern="[0-9]{6,30}" maxlength="30" required></label>
+                  <?php else: ?>
+                    <p class="muted">Đơn thanh toán trực tuyến sẽ được hoàn về phương thức thanh toán ban đầu sau khi cửa hàng nhận hàng.</p>
+                  <?php endif; ?>
+                  <button class="button" type="submit">Gửi yêu cầu trả hàng</button>
+                  <p class="muted">Yêu cầu áp dụng cho toàn bộ sản phẩm trong đơn.</p>
+                </form>
+              <?php endif; ?>
+            </div>
+          </details>
         <?php endif; ?>
         <?php foreach ($order['vouchers'] as $voucher): ?>
           <div class="voucher">

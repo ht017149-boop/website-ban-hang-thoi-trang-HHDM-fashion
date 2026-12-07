@@ -221,11 +221,12 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
           </form>
         <?php elseif ($order['return_request_status'] === 'received' && $order['refund_status'] === 'pending'): ?>
           <p class="order-meta">Thực hiện hoàn <?= $orderMoney($order['total_amount']) ?> qua <?= ($order['payment_method'] ?? '') === 'cod' ? 'chuyển khoản theo thông tin khách cung cấp' : 'phương thức thanh toán ban đầu trên cổng thanh toán' ?> trước khi xác nhận bên dưới.</p>
-          <form method="post" action="index.php?page=admin-orders" class="order-detail-actions" style="display:block">
+          <form method="post" action="index.php?page=admin-orders" class="order-detail-actions" enctype="multipart/form-data" style="display:block">
             <input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>">
             <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
             <input type="hidden" name="action" value="mark_refunded">
             <label class="order-meta">Mã giao dịch / ghi chú hoàn tiền<textarea name="refund_note" maxlength="500" required style="display:block;width:100%;margin:7px 0 10px;padding:9px;border:1px solid #ddd;border-radius:5px;font:12px 'DM Sans',Arial,sans-serif"></textarea></label>
+            <label class="order-meta">Ảnh minh chứng hoàn tiền<input type="file" name="refund_evidence" accept="image/jpeg,image/png,image/webp" required style="display:block;width:100%;margin:7px 0 10px"></label>
             <button class="button" type="submit" style="background:#58644b;color:#fff">XÁC NHẬN ĐÃ HOÀN TIỀN</button>
           </form>
         <?php endif; ?>
