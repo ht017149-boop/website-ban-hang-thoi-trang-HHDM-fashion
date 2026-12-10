@@ -268,6 +268,10 @@
     }
 
     function openPayment({ items = [], onCreated: afterCreate } = {}) {
+        if (document.body.dataset.userRole === "admin") {
+            alert("Tài khoản quản trị viên không được phép đặt hàng.");
+            return;
+        }
         pendingItems = items.filter((item) => item && Number(item.productId) > 0 && item.size && Number(item.quantity) > 0);
         if (!pendingItems.length) return;
         onCreated = afterCreate;

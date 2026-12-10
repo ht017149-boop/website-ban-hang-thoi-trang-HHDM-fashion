@@ -36,18 +36,20 @@
     const accountTrigger = document.getElementById("account-trigger");
     const money = (n) => new Intl.NumberFormat("vi-VN").format(n) + "₫";
     function syncDrawerState() {
-        const cartOpen = drawer.classList.contains("is-open");
+        const cartOpen = drawer?.classList.contains("is-open") || false;
         const accountOpen = accountDrawer?.classList.contains("is-open");
-        backdrop.classList.toggle("is-open", cartOpen || !!accountOpen);
+        backdrop?.classList.toggle("is-open", cartOpen || !!accountOpen);
         document.body.classList.toggle("drawer-open", cartOpen || !!accountOpen);
     }
     function showCart() {
+        if (!drawer || document.body.dataset.userRole === "admin") return;
         hideAccount();
         drawer.classList.add("is-open");
         drawer.setAttribute("aria-hidden", "false");
         syncDrawerState();
     }
     function hideCart() {
+        if (!drawer) return;
         drawer.classList.remove("is-open");
         drawer.setAttribute("aria-hidden", "true");
         syncDrawerState();
@@ -87,6 +89,10 @@
         syncDrawerState();
     }
     function renderCart() {
+        if (document.body.dataset.userRole === "admin") {
+            document.getElementById("cart-count").textContent = "0";
+            return;
+        }
         const count = isLoggedIn ? cart.reduce((sum, item) => sum + item.quantity, 0) : 0;
         const selectedCart = cart.filter((item) => item.selected !== false);
         const selectedQuantity = selectedCart.reduce((sum, item) => sum + item.quantity, 0);
@@ -112,7 +118,7 @@
             document.querySelector(".checkout-button").disabled = true;
             return;
         }
-        document.querySelector(".checkout-button").disabled = selectedCart.length === 0;
+        document.querySelector(".checkout-button").disabled = document.body.dataset.userRole === "admin" || selectedCart.length === 0;
         list.innerHTML = cart
             .map(
                 (item) =>
@@ -140,8 +146,8 @@
             )
             .join("");
     }
-    document.getElementById("cart-trigger").addEventListener("click", showCart);
-    document.getElementById("cart-close").addEventListener("click", hideCart);
+    document.getElementById("cart-trigger")?.addEventListener("click", showCart);
+    document.getElementById("cart-close")?.addEventListener("click", hideCart);
     accountTrigger?.addEventListener("click", () => {
         if (accountDrawer?.classList.contains("is-open")) hideAccount();
         else showAccount();
@@ -227,7 +233,7 @@
             renderCart();
         }
     });
-    document.getElementById("cart-items").addEventListener("change", (event) => {
+    document.getElementById("cart-items")?.addEventListener("change", (event) => {
         const checkbox = event.target.closest("[data-select]");
         if (!checkbox) return;
         const item = cart.find((entry) => entry.key === checkbox.dataset.select);
@@ -235,7 +241,7 @@
         saveCart();
         renderCart();
     });
-    document.getElementById("cart-select-all").addEventListener("change", (event) => {
+    document.getElementById("cart-select-all")?.addEventListener("change", (event) => {
         cart.forEach((item) => (item.selected = event.target.checked));
         saveCart();
         renderCart();
@@ -280,7 +286,11 @@
                 section.hidden = query !== "" && !section.querySelector(".product-card:not([hidden])");
         });
     });
-    document.querySelector(".checkout-button").addEventListener("click", () => {
+    document.querySelector(".checkout-button")?.addEventListener("click", () => {
+        if (document.body.dataset.userRole === "admin") {
+            alert("Tài khoản quản trị viên không được phép đặt hàng.");
+            return;
+        }
         const selectedCart = cart.filter((item) => item.selected !== false);
         if (!selectedCart.length) return;
         const amount = selectedCart.reduce((sum, item) => sum + item.price * item.quantity, 0);

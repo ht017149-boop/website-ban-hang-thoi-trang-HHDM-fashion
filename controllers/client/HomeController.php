@@ -33,6 +33,11 @@ class HomeController
             echo json_encode(['error' => 'Vui lòng đăng nhập để kiểm tra mã giảm giá.'], JSON_UNESCAPED_UNICODE);
             return;
         }
+        if (($_SESSION['user']['role'] ?? '') === 'admin') {
+            http_response_code(403);
+            echo json_encode(['error' => 'Tài khoản quản trị viên không được phép đặt hàng.'], JSON_UNESCAPED_UNICODE);
+            return;
+        }
         $token = (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
         if (empty($_SESSION['csrf_token']) || !hash_equals((string) $_SESSION['csrf_token'], $token)) {
             http_response_code(419);
@@ -67,6 +72,11 @@ class HomeController
         if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($_SESSION['user']['user_id'])) {
             http_response_code(401);
             echo json_encode(['error' => 'Vui lòng đăng nhập để tạo đơn hàng.']);
+            return;
+        }
+        if (($_SESSION['user']['role'] ?? '') === 'admin') {
+            http_response_code(403);
+            echo json_encode(['error' => 'Tài khoản quản trị viên không được phép đặt hàng.'], JSON_UNESCAPED_UNICODE);
             return;
         }
         $token = (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
@@ -203,6 +213,10 @@ class HomeController
             header('Location: index.php?page=login');
             exit;
         }
+        if (($_SESSION['user']['role'] ?? '') === 'admin') {
+            header('Location: index.php?page=admin');
+            exit;
+        }
         $orders = (new OrderModel())->getOrdersForUser($userId);
         $flash = $_SESSION['client_order_flash'] ?? null;
         unset($_SESSION['client_order_flash']);
@@ -215,6 +229,10 @@ class HomeController
         $userId = (int) ($_SESSION['user']['user_id'] ?? 0);
         if ($userId < 1) {
             header('Location: index.php?page=login');
+            exit;
+        }
+        if (($_SESSION['user']['role'] ?? '') === 'admin') {
+            header('Location: index.php?page=admin');
             exit;
         }
         if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -275,6 +293,7 @@ class HomeController
 
         try {
             $orderId = (int) ($_POST['order_id'] ?? 0);
+            $evidenceMedia = $this->storeReturnEvidenceMedia($_FILES['return_evidence'] ?? null);
             $requested = (new OrderModel())->requestReturnByUser(
                 $orderId,
                 $userId,
@@ -283,12 +302,15 @@ class HomeController
                     'bank_name' => $_POST['bank_name'] ?? '',
                     'account_name' => $_POST['account_name'] ?? '',
                     'account_number' => $_POST['account_number'] ?? '',
-                ]
+                ],
+                $evidenceMedia
             );
             $_SESSION['client_order_flash'] = $requested
                 ? 'Đã gửi yêu cầu trả hàng. Cửa hàng sẽ xem xét và phản hồi trong chi tiết đơn hàng.'
                 : 'Không thể gửi yêu cầu. Chỉ hỗ trợ yêu cầu trong 7 ngày từ ngày giao và đơn chưa được hoàn tiền.';
         } catch (InvalidArgumentException $exception) {
+            $_SESSION['client_order_flash'] = $exception->getMessage();
+        } catch (RuntimeException $exception) {
             $_SESSION['client_order_flash'] = $exception->getMessage();
         }
         header('Location: index.php?page=my_order_detail&order_id=' . (int) ($_POST['order_id'] ?? 0));
@@ -383,6 +405,81 @@ class HomeController
         }
         header('Location: index.php?page=home');
         exit;
+    }
+
+    private function storeReturnEvidenceMedia($uploadedFiles): string
+    {
+        if (!is_array($uploadedFiles) || !isset($uploadedFiles['name'])) {
+            throw new InvalidArgumentException('Vui lòng đính kèm ít nhất một ảnh hoặc video làm minh chứng.');
+        }
+
+        $names = is_array($uploadedFiles['name']) ? $uploadedFiles['name'] : [$uploadedFiles['name']];
+        $temporaryPaths = is_array($uploadedFiles['tmp_name']) ? $uploadedFiles['tmp_name'] : [$uploadedFiles['tmp_name']];
+        $errors = is_array($uploadedFiles['error']) ? $uploadedFiles['error'] : [$uploadedFiles['error']];
+        $sizes = is_array($uploadedFiles['size']) ? $uploadedFiles['size'] : [$uploadedFiles['size']];
+        if (count($names) < 1 || count($names) > 5) {
+            throw new InvalidArgumentException('Chỉ được đính kèm từ 1 đến 5 ảnh hoặc video.');
+        }
+
+        $directory = PATH_ASSETS_UPLOADS . 'refunds' . DIRECTORY_SEPARATOR;
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            throw new RuntimeException('Không thể tạo thư mục lưu minh chứng trả hàng.');
+        }
+        if (!is_writable($directory)) {
+            throw new RuntimeException('Thư mục lưu minh chứng trả hàng không có quyền ghi.');
+        }
+
+        $stored = [];
+        $imageExtensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        $videoExtensions = [
+            'video/mp4' => 'mp4',
+            'video/webm' => 'webm',
+            'video/quicktime' => 'mov',
+        ];
+
+        foreach ($names as $index => $name) {
+            $uploadError = (int) ($errors[$index] ?? UPLOAD_ERR_NO_FILE);
+            if ($uploadError === UPLOAD_ERR_INI_SIZE || $uploadError === UPLOAD_ERR_FORM_SIZE) {
+                throw new InvalidArgumentException('Tệp minh chứng vượt quá giới hạn tải lên của máy chủ.');
+            }
+            if ($uploadError !== UPLOAD_ERR_OK) {
+                throw new InvalidArgumentException('Không thể tải tệp minh chứng. Vui lòng thử lại.');
+            }
+
+            $temporaryPath = (string) ($temporaryPaths[$index] ?? '');
+            if (!is_uploaded_file($temporaryPath)) {
+                throw new InvalidArgumentException('Tệp minh chứng không hợp lệ.');
+            }
+            $fileSize = (int) ($sizes[$index] ?? filesize($temporaryPath));
+            if ($fileSize < 1 || $fileSize > 50 * 1024 * 1024) {
+                throw new InvalidArgumentException('Mỗi tệp minh chứng phải có dung lượng tối đa 50 MB.');
+            }
+
+            $fileInfo = new finfo(FILEINFO_MIME_TYPE);
+            $mimeType = $fileInfo->file($temporaryPath);
+            $extensions = array_merge($imageExtensions, $videoExtensions);
+            if (!isset($extensions[$mimeType])) {
+                throw new InvalidArgumentException('Chỉ chấp nhận ảnh JPEG, PNG, WebP hoặc video MP4, WebM, MOV.');
+            }
+            if (isset($imageExtensions[$mimeType])) {
+                $imageInfo = @getimagesize($temporaryPath);
+                if ($imageInfo === false || $imageInfo['mime'] !== $mimeType) {
+                    throw new InvalidArgumentException('Tệp ảnh minh chứng không hợp lệ.');
+                }
+            }
+
+            $filename = bin2hex(random_bytes(16)) . '.' . $extensions[$mimeType];
+            if (!move_uploaded_file($temporaryPath, $directory . $filename)) {
+                throw new RuntimeException('Không thể lưu tệp minh chứng trả hàng.');
+            }
+            $stored[] = [
+                'url' => 'assets/uploads/refunds/' . $filename,
+                'type' => isset($imageExtensions[$mimeType]) ? 'image' : 'video',
+                'mime' => $mimeType,
+            ];
+        }
+
+        return json_encode($stored, JSON_UNESCAPED_UNICODE);
     }
 
     public function index(): void

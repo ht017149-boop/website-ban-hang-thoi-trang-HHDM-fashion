@@ -39,6 +39,9 @@ $returnStatusLabels = ['requested' => 'Chờ duyệt trả hàng', 'approved' =>
 .order-detail-product-row>strong{flex:none;color:#41495a;font-size:11px}
 .order-detail-total{display:flex;align-items:center;justify-content:space-between;padding-top:16px;color:#8b92a1;font-size:12px}
 .order-detail-total strong{color:#ed713d;font-size:16px}
+.order-discount-summary{margin-top:-2px;padding:10px 12px;border:1px dashed #d7c491;border-radius:7px;background:#fffaf0;color:#6f6041;font-size:11px;line-height:1.7}
+.order-discount-summary strong{color:#4e5b43}
+.order-discount-code{display:inline-block;margin-left:4px;padding:2px 7px;border-radius:4px;background:#fff;border:1px solid #e4d6ae;font-family:monospace;font-size:11px}
 body.order-detail-open{overflow:hidden}
 .orders-panel{background:#fff;border:1px solid #e8e9e3;border-radius:5px;overflow:hidden}
 .orders-heading{padding:22px 22px 12px}
@@ -74,6 +77,7 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
 .payment-paid,.status-completed{background:#edf6f1;color:#40866c}
 .payment-pending,.status-pending{background:#fbf4e8;color:#a78344}
 .payment-refunded,.status-cancelled{background:#f6eeee;color:#966e6e}
+.payment-method-tag{display:inline-block;margin-top:6px;border-radius:4px;padding:5px 8px;background:#eef0fa;color:#6674a4;font-size:9px;font-weight:700;white-space:nowrap}
 .status-shipping{background:#edf5f9;color:#51809a}
 .status-confirmed{background:#eef0fa;color:#6674a4}
 .order-detail-btn{border:1px solid #e5e5e8;border-radius:5px;background:#fff;padding:8px 11px;color:#62626a;font:11px 'DM Sans',Arial,sans-serif;cursor:pointer}
@@ -118,6 +122,10 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
         $paymentRefunded = ($order['refund_status'] ?? '') === 'refunded' || ($order['payment_status'] ?? '') === 'refunded';
         $paymentLabel = $paymentRefunded ? 'Đã hoàn tiền' : ($paymentPaid ? 'Đã thanh toán' : (($order['payment_method'] ?? '') === 'cod' ? 'Chưa thanh toán' : 'Chờ thanh toán'));
         $paymentMethodLabel = ($order['payment_method'] ?? '') === 'cod' ? 'COD' : 'Chuyển khoản';
+        $orderStatusLabel = $order['status'] === 'completed'
+          && ($order['return_request_status'] ?? 'none') === 'completed'
+          ? 'Hoàn đơn'
+          : ($orderStatusLabels[$order['status']] ?? $order['status']);
         $productNames = array_column($order['items'], 'product_name');
         $productSummary = $productNames ? $productNames[0] : 'Không có sản phẩm';
         if (count($productNames) > 1) $productSummary .= ' (+' . (count($productNames) - 1) . ')';
@@ -128,7 +136,7 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
         <td><span class="order-avatar"><?= $escapeOrder($initials ?: 'KH') ?></span><span class="order-customer"><?= $escapeOrder($order['full_name']) ?></span><span class="order-sub"><?= $escapeOrder($order['recipient_phone']) ?></span></td>
         <td><div class="order-product"><?= $escapeOrder($productSummary) ?></div><span class="order-sub"><?= count($order['items']) ?> sản phẩm</span></td>
         <td><strong><?= $orderMoney($order['total_amount']) ?></strong></td>
-        <td><span class="payment-tag <?= $paymentRefunded ? 'payment-refunded' : ($paymentPaid ? 'payment-paid' : 'payment-pending') ?>"><?= $escapeOrder($paymentLabel) ?></span><span class="order-sub"><?= $escapeOrder($paymentMethodLabel) ?></span></td>
+        <td><span class="payment-tag <?= $paymentRefunded ? 'payment-refunded' : ($paymentPaid ? 'payment-paid' : 'payment-pending') ?>"><?= $escapeOrder($paymentLabel) ?></span><span class="payment-method-tag"><?= $escapeOrder($paymentMethodLabel) ?></span></td>
         <td><form class="order-status-form" method="post" action="index.php?page=admin-orders" data-cancel-request="<?= ($order['cancel_request_status'] ?? '') === 'requested' ? '1' : '0' ?>">
           <input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>">
           <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">
@@ -137,7 +145,7 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
           <input type="hidden" name="decision" value="approve">
           <input type="hidden" name="admin_note" value="Duyệt yêu cầu hủy qua cập nhật trạng thái đơn hàng.">
           <select class="order-status-select status-<?= $escapeOrder($order['status']) ?>" name="status" data-current-status="<?= $escapeOrder($order['status']) ?>" aria-label="Trạng thái đơn hàng #<?= (int) $order['order_id'] ?>">
-            <option value="<?= $escapeOrder($order['status']) ?>" selected><?= $escapeOrder($orderStatusLabels[$order['status']] ?? $order['status']) ?></option>
+            <option value="<?= $escapeOrder($order['status']) ?>" selected><?= $escapeOrder($orderStatusLabel) ?></option>
             <?php if ($order['status'] === 'pending' && (($order['payment_method'] ?? '') === 'cod' || ($order['payment_status'] ?? '') === 'paid')): ?><option value="confirmed">Xác nhận</option><?php endif; ?>
             <?php if ($order['status'] === 'confirmed'): ?><option value="shipping">Đang giao</option><?php endif; ?>
             <?php if ($order['status'] === 'shipping'): ?><option value="completed">Hoàn thành</option><?php endif; ?>
@@ -183,21 +191,66 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
     </section>
     <section class="order-detail-section">
       <div class="order-detail-section-heading"><h3>Sản phẩm đã đặt</h3><span><?= (int) $itemCount ?> SẢN PHẨM</span></div>
+      <?php
+        $detailDiscountAmount = (float) ($order['discount_amount'] ?? 0);
+        $detailCouponCode = trim((string) ($order['coupon_code'] ?? ''));
+        if ($detailCouponCode === '' && preg_match('/voucher\s+([A-Z0-9_-]+)/i', (string) ($order['note'] ?? ''), $detailCodeMatch)) {
+          $detailCouponCode = strtoupper($detailCodeMatch[1]);
+        }
+      ?>
+      <?php $detailDiscountItemIndex = 0; ?>
       <?php foreach ($order['items'] as $item): ?>
         <div class="order-detail-product-row">
           <div class="order-detail-product">
             <strong><?= $escapeOrder($item['product_name']) ?></strong>
             <p><?= $escapeOrder($item['size'] ? 'Size ' . $item['size'] . ' · ' : '') ?><?= $orderMoney($item['unit_price']) ?> × <?= (int) $item['quantity'] ?></p>
+            <?php if ($detailDiscountItemIndex === 0 && $detailDiscountAmount > 0): ?>
+              <p style="color:#8a6a24">
+                <?= $detailCouponCode !== '' ? 'Đã áp dụng mã ' . $escapeOrder($detailCouponCode) : 'Đã áp dụng ưu đãi' ?>
+              </p>
+            <?php endif; ?>
           </div>
-          <strong><?= $orderMoney($item['subtotal']) ?></strong>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right">
+            <strong><?= $orderMoney($item['subtotal']) ?></strong>
+            <?php if ($detailDiscountItemIndex === 0 && $detailDiscountAmount > 0): ?>
+              <strong style="color:#8a6a24;font-size:11px">-<?= $orderMoney($detailDiscountAmount) ?></strong>
+            <?php endif; ?>
+          </div>
         </div>
+        <?php $detailDiscountItemIndex++; ?>
       <?php endforeach; ?>
-      <div class="order-detail-total"><span>Tổng thanh toán</span><strong><?= $orderMoney($order['total_amount']) ?></strong></div>
+      <div class="order-detail-total">
+        <span>Tổng thanh toán</span>
+        <div style="text-align:right">
+          <strong><?= $orderMoney($order['total_amount']) ?></strong>
+        </div>
+      </div>
     </section>
     <?php if (($order['return_request_status'] ?? 'none') !== 'none'): ?>
       <section class="order-detail-section">
         <div class="order-detail-section-heading"><h3>Yêu cầu trả hàng</h3><span><?= $escapeOrder($returnStatusLabels[$order['return_request_status']] ?? $order['return_request_status']) ?></span></div>
         <p class="order-meta"><strong>Lý do:</strong> <?= nl2br($escapeOrder($order['return_reason'] ?? '')) ?></p>
+        <?php
+          $returnEvidenceMedia = json_decode((string) ($order['return_evidence_media'] ?? ''), true);
+          if (is_array($returnEvidenceMedia) && $returnEvidenceMedia):
+        ?>
+          <div class="order-meta"><strong>Ảnh/video minh chứng của khách:</strong></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:8px 0 12px">
+            <?php foreach ($returnEvidenceMedia as $media):
+              $mediaUrl = (string) ($media['url'] ?? '');
+              if ($mediaUrl === '') continue;
+              $mediaUrl = preg_match('/^https?:\/\//i', $mediaUrl) ? $mediaUrl : BASE_URL . ltrim($mediaUrl, '/');
+            ?>
+              <?php if (($media['type'] ?? '') === 'video'): ?>
+                <video src="<?= $escapeOrder($mediaUrl) ?>" controls style="width:100%;height:180px;border:1px solid #ddd;border-radius:6px;background:#111"></video>
+              <?php else: ?>
+                <a href="<?= $escapeOrder($mediaUrl) ?>" target="_blank" rel="noopener">
+                  <img src="<?= $escapeOrder($mediaUrl) ?>" alt="Ảnh minh chứng trả hàng" style="width:100%;height:180px;border:1px solid #ddd;border-radius:6px;object-fit:cover">
+                </a>
+              <?php endif; ?>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
         <?php if (($order['payment_method'] ?? '') === 'cod' && !empty($order['return_bank_name'])): ?>
           <p class="order-meta"><strong>Thông tin hoàn COD:</strong> <?= $escapeOrder($order['return_bank_name']) ?> · <?= $escapeOrder($order['return_account_name']) ?> · <?= $escapeOrder($order['return_account_number']) ?></p>
         <?php endif; ?>
@@ -246,8 +299,7 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
         </form>
       </section>
     <?php endif; ?>
-    <?php if (in_array($order['status'], ['cancelled', 'completed'], true)
-      && !in_array(($order['return_request_status'] ?? 'none'), ['requested', 'approved', 'received'], true)): ?>
+    <?php if ($order['status'] === 'cancelled'): ?>
       <form class="order-detail-actions" method="post" action="index.php?page=admin-orders">
         <input type="hidden" name="csrf_token" value="<?= $escapeOrder($csrfToken) ?>">
         <input type="hidden" name="order_id" value="<?= (int) $order['order_id'] ?>">

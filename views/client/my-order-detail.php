@@ -21,9 +21,15 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .muted{font-size:11px;color:#777}
     .card{margin-top:20px;padding:22px;background:#fff;border:1px solid #eceef0;border-radius:12px;box-shadow:0 2px 10px #25282008}
     .order-head{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #eee;padding-bottom:16px}
+    .order-head-tags{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}
     .status{font-size:12px;color:#59654d;background:#f0f4ed;padding:7px 10px;border-radius:20px;white-space:nowrap}
     .status.pending{color:#8c6b2e;background:#fbf4e5}
     .status.cancelled{color:#985050;background:#fbebeb}
+    .payment-status-tag,.payment-method-tag{display:inline-block;padding:7px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap}
+    .payment-status-tag.paid,.payment-status-tag.refunded{color:#40866c;background:#edf6f1}
+    .payment-status-tag.pending{color:#a78344;background:#fbf4e8}
+    .payment-status-tag.unpaid{color:#985050;background:#fbebeb}
+    .payment-method-tag{color:#6674a4;background:#eef0fa}
     .timeline{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 20px;position:relative}
     .timeline:before{content:"";height:2px;background:#e7e9e5;position:absolute;top:9px;left:8%;right:8%}
     .step{position:relative;text-align:center;color:#969a92;font-size:11px}
@@ -73,6 +79,10 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .refund-evidence{margin-top:12px}
     .refund-evidence strong{display:block;margin-bottom:8px;color:#4e5b43;font-size:12px}
     .refund-evidence img{display:block;width:min(100%,420px);max-height:360px;border:1px solid #dde1d7;border-radius:8px;object-fit:contain;background:#fff;cursor:zoom-in}
+    .return-evidence{margin-top:12px}
+    .return-evidence strong{display:block;margin-bottom:8px;color:#4e5b43;font-size:12px}
+    .return-evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+    .return-evidence-grid img,.return-evidence-grid video{display:block;width:100%;height:180px;border:1px solid #dde1d7;border-radius:8px;object-fit:cover;background:#111}
     .address-edit-wrap{position:relative}
     .address-edit-suggestions{display:grid;max-height:210px;overflow-y:auto;margin-top:5px;border:1px solid #dfe3d9;border-radius:5px;background:#fff;box-shadow:0 8px 18px #25282012}
     .address-edit-suggestions[hidden]{display:none}
@@ -86,7 +96,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .voucher{margin-top:16px;padding:14px;background:#fff8e8;border:1px dashed #e4a727;border-radius:8px}
     .voucher-code{display:inline-block;margin:8px 0 4px;padding:8px 12px;background:#fff;border:1px dashed #dba326;font:bold 15px monospace;letter-spacing:.05em}
     .empty{padding:36px;text-align:center;background:#fff;border-radius:10px;color:#777}
-    @media(max-width:600px){.wrap{margin:22px auto}.card{padding:16px}.details{grid-template-columns:1fr}.order-head{align-items:flex-start}.step{font-size:10px}.item-image,.item-placeholder{width:48px;height:48px;flex-basis:48px}.return-step{font-size:9px}}
+    @media(max-width:600px){.wrap{margin:22px auto}.card{padding:16px}.details{grid-template-columns:1fr}.order-head{align-items:flex-start;flex-wrap:wrap}.order-head-tags{justify-content:flex-start}.step{font-size:10px}.item-image,.item-placeholder{width:48px;height:48px;flex-basis:48px}.return-step{font-size:9px}}
   </style>
 </head>
 <body>
@@ -104,7 +114,10 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
       </section>
     <?php else:
       $progress = array_search($order['status'], array_keys($steps), true);
-      $statusLabel = $statusLabels[$order['status']] ?? $order['status'];
+      $statusLabel = $order['status'] === 'completed'
+        && (string) ($order['return_request_status'] ?? 'none') === 'completed'
+        ? 'Hoàn đơn'
+        : ($statusLabels[$order['status']] ?? $order['status']);
     ?>
       <a class="back-link" href="index.php?page=my_orders">← Danh sách đơn hàng</a>
       <article class="card">
@@ -113,7 +126,19 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             <h1 class="title">Đơn hàng #<?= (int) $order['order_id'] ?></h1>
             <span class="muted">Đặt ngày <?= $escape(date('d/m/Y H:i', strtotime($order['order_date']))) ?></span>
           </div>
-          <span class="status <?= $escape($order['status']) ?>"><?= $escape($statusLabel) ?></span>
+          <?php
+            $paymentRefunded = ($order['refund_status'] ?? '') === 'refunded' || ($order['payment_status'] ?? '') === 'refunded';
+            $paymentPaid = ($order['payment_status'] ?? '') === 'paid'
+              || (($order['payment_method'] ?? '') === 'cod' && !empty($order['cod_collected_at']));
+            $paymentStatusLabel = $paymentRefunded ? 'Đã hoàn tiền' : ($paymentPaid ? 'Đã thanh toán' : (($order['payment_method'] ?? '') === 'cod' ? 'Chưa thanh toán' : 'Chờ thanh toán'));
+            $paymentStatusClass = $paymentRefunded ? 'refunded' : ($paymentPaid ? 'paid' : (($order['payment_method'] ?? '') === 'cod' ? 'unpaid' : 'pending'));
+            $paymentMethodLabel = ($order['payment_method'] ?? '') === 'cod' ? 'Thanh toán khi nhận hàng (COD)' : 'Chuyển khoản';
+          ?>
+          <div class="order-head-tags">
+            <span class="payment-status-tag <?= $escape($paymentStatusClass) ?>"><?= $escape($paymentStatusLabel) ?></span>
+            <span class="payment-method-tag"><?= $escape($paymentMethodLabel) ?></span>
+            <span class="status <?= $escape($order['status']) ?>"><?= $escape($statusLabel) ?></span>
+          </div>
         </header>
         <?php if ($order['status'] === 'cancelled'): ?>
           <p class="muted">Đơn hàng đã được hủy.</p>
@@ -121,7 +146,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
           <div class="timeline"><?php foreach ($steps as $stepKey => $stepLabel): $stepIndex = array_search($stepKey, array_keys($steps), true); ?><div class="step <?= $progress !== false && $stepIndex <= $progress ? 'done' : '' ?>"><span class="dot"></span><?= $escape($stepLabel) ?></div><?php endforeach; ?></div>
           <?php if ($order['status'] === 'pending'): ?>
             <div class="notice"><?php if (($order['payment_method'] ?? '') === 'cod' || ($order['payment_status'] ?? '') === 'paid'): ?>Đơn hàng đang chờ cửa hàng xác nhận. Thời gian giao sẽ được tính sau khi đơn được xác nhận.<?php else: ?>Đơn hàng đang chờ thanh toán. Sau khi thanh toán thành công, cửa hàng sẽ xác nhận đơn hàng.<?php endif; ?></div>
-          <?php elseif ($order['expected_delivery_to']): ?><div class="notice"><?php if ($order['status'] === 'completed'): ?>Hoàn thành ngày <strong><?= $escape($date($order['delivered_at'])) ?></strong>.<?php else: ?>Dự kiến nhận hàng từ <strong><?= $escape($date($order['expected_delivery_from'])) ?> đến <?= $escape($date($order['expected_delivery_to'])) ?></strong>.<?php endif; ?></div><?php endif; ?>
+          <?php elseif ($order['expected_delivery_to']): ?><div class="notice"><?php if ($order['status'] === 'completed'): ?><?= (string) ($order['return_request_status'] ?? 'none') === 'completed' ? 'Hoàn đơn' : 'Hoàn thành' ?> ngày <strong><?= $escape($date($order['delivered_at'])) ?></strong>.<?php else: ?>Dự kiến nhận hàng từ <strong><?= $escape($date($order['expected_delivery_from'])) ?> đến <?= $escape($date($order['expected_delivery_to'])) ?></strong>.<?php endif; ?></div><?php endif; ?>
         <?php endif; ?>
         <?php if ($order['shipping_company'] || $order['tracking_number'] || !empty($order['shipped_at'])): ?>
           <div class="notice"><strong><?= $escape($order['shipping_company'] ?: 'Đơn vị vận chuyển') ?></strong><?php if ($order['tracking_number']): ?> · Mã vận đơn <?= $escape($order['tracking_number']) ?><?php endif; ?><?php if (!empty($order['shipped_at'])): ?><br>Đã bàn giao lúc <?= $escape(date('d/m/Y H:i', strtotime((string) $order['shipped_at']))) ?><?php endif; ?></div>
@@ -138,6 +163,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
               && !in_array(($order['return_request_status'] ?? 'none'), ['requested', 'approved', 'received', 'completed'], true);
             $reviewPanelItems = [];
           ?>
+          <?php $discountItemIndex = 0; ?>
           <?php foreach ($order['items'] as $item):
             $imageValue = (string) ($item['image_url'] ?? '');
             $imageUrl = preg_match('/^https?:\/\//i', $imageValue)
@@ -152,9 +178,27 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
           ?>
             <div class="item">
               <?php if ($imageUrl !== ''): ?><img class="item-image" src="<?= $escape($imageUrl) ?>" alt="<?= $escape($item['product_name']) ?>" loading="lazy"><?php else: ?><span class="item-placeholder" role="img" aria-label="Sản phẩm chưa có ảnh"></span><?php endif; ?>
-              <div class="item-info"><div class="item-name"><?= $escape($item['product_name']) ?></div><div class="item-meta">Size <?= $escape($item['size']) ?> · Số lượng <?= (int) $item['quantity'] ?></div></div>
-              <span class="item-total"><?= $money($item['subtotal']) ?></span>
+              <div class="item-info">
+                <div class="item-name"><?= $escape($item['product_name']) ?></div>
+                <div class="item-meta">Size <?= $escape($item['size']) ?> · Số lượng <?= (int) $item['quantity'] ?></div>
+                <?php if ($discountItemIndex === 0 && !empty($order['discount_amount']) && (float) $order['discount_amount'] > 0): ?>
+                  <?php $itemCouponCode = trim((string) ($order['coupon_code'] ?? '')); ?>
+                  <?php if ($itemCouponCode === '' && preg_match('/voucher\s+([A-Z0-9_-]+)/i', (string) ($order['note'] ?? ''), $itemCodeMatch)): ?>
+                    <?php $itemCouponCode = strtoupper($itemCodeMatch[1]); ?>
+                  <?php endif; ?>
+                  <div class="item-meta" style="color:#8a6a24">
+                    <?= $itemCouponCode !== '' ? 'Đã áp dụng mã ' . $escape($itemCouponCode) : 'Đã áp dụng ưu đãi' ?>
+                  </div>
+                <?php endif; ?>
+              </div>
+              <div class="item-total" style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+                <span><?= $money($item['subtotal']) ?></span>
+                <?php if ($discountItemIndex === 0 && !empty($order['discount_amount']) && (float) $order['discount_amount'] > 0): ?>
+                  <strong style="color:#8a6a24;font-size:12px">-<?= $money((float) $order['discount_amount']) ?></strong>
+                <?php endif; ?>
+              </div>
             </div>
+          <?php $discountItemIndex++; ?>
           <?php endforeach; ?>
           <div class="total"><span>Tổng thanh toán</span><strong><?= $money($order['total_amount']) ?></strong></div>
         </section>
@@ -199,7 +243,6 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             </div>
           </details>
         <?php endif; ?>
-        <?php if (!empty($order['note'])): ?><div class="notice">Ưu đãi đã áp dụng: <?= $escape($order['note']) ?></div><?php endif; ?>
         <?php if (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
           <form method="post" action="index.php?page=update_order_details" class="form">
             <strong>Sửa thông tin nhận hàng</strong>
@@ -267,17 +310,40 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
                   ?>
                   <div class="return-progress" aria-label="Tiến trình trả hàng và hoàn tiền">
                     <?php if ($returnStepIndex > 0): ?>
-                      <span class="return-progress-fill" style="width:<?= $returnStepIndex * 25 ?>%"></span>
+                      <span class="return-progress-fill" style="width:<?= $returnStatus === 'completed' ? 100 : $returnStepIndex * 25 ?>%"></span>
                     <?php endif; ?>
                     <?php foreach ($returnSteps as $stepIndex => $stepLabel): ?>
                       <?php $stepNumber = array_search($stepIndex, $returnStepKeys, true); ?>
-                      <div class="return-step <?= $stepNumber < $returnStepIndex ? 'done' : ($stepNumber === $returnStepIndex ? 'current' : '') ?>">
+                      <div class="return-step <?= $returnStatus === 'completed' || $stepNumber < $returnStepIndex ? 'done' : ($stepNumber === $returnStepIndex ? 'current' : '') ?>">
                         <span class="return-step-dot"></span>
                         <?= $escape($stepLabel) ?>
                       </div>
                     <?php endforeach; ?>
                   </div>
                 <?php endif; ?>
+              <?php endif; ?>
+              <?php
+                $returnEvidenceMedia = json_decode((string) ($order['return_evidence_media'] ?? ''), true);
+                if (is_array($returnEvidenceMedia) && $returnEvidenceMedia):
+              ?>
+                <div class="return-evidence">
+                  <strong>Ảnh/video minh chứng của bạn</strong>
+                  <div class="return-evidence-grid">
+                    <?php foreach ($returnEvidenceMedia as $media):
+                      $mediaUrl = (string) ($media['url'] ?? '');
+                      if ($mediaUrl === '') continue;
+                      $mediaUrl = preg_match('/^https?:\/\//i', $mediaUrl) ? $mediaUrl : BASE_URL . ltrim($mediaUrl, '/');
+                    ?>
+                      <?php if (($media['type'] ?? '') === 'video'): ?>
+                        <video src="<?= $escape($mediaUrl) ?>" controls preload="metadata"></video>
+                      <?php else: ?>
+                        <a href="<?= $escape($mediaUrl) ?>" target="_blank" rel="noopener">
+                          <img src="<?= $escape($mediaUrl) ?>" alt="Ảnh minh chứng trả hàng" loading="lazy">
+                        </a>
+                      <?php endif; ?>
+                    <?php endforeach; ?>
+                  </div>
+                </div>
               <?php endif; ?>
               <?php if ($returnStatus === 'requested'): ?>
                 <div class="notice">Yêu cầu trả hàng đang chờ cửa hàng xem xét. Lý do: <?= $escape($order['return_reason'] ?? '') ?></div>
@@ -304,7 +370,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
                 <div class="notice">Yêu cầu trả hàng chưa được chấp thuận. <?= $escape($order['return_admin_note'] ?? '') ?></div>
               <?php endif; ?>
               <?php if ($canRequestReturn): ?>
-                <form method="post" action="index.php?page=request_order_return" class="form">
+                <form method="post" action="index.php?page=request_order_return" class="form" enctype="multipart/form-data">
                   <strong>Yêu cầu trả hàng</strong>
                   <p class="muted">Hỗ trợ trong vòng 7 ngày kể từ ngày giao. Cửa hàng sẽ duyệt trước; tiền hoàn sau khi nhận và kiểm tra hàng trả lại.</p>
                   <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -312,6 +378,10 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
                   <label>Lý do trả hàng
                     <textarea name="reason" maxlength="500" required placeholder="Vui lòng mô tả lý do bạn muốn trả hàng."></textarea>
                   </label>
+                  <label>Ảnh hoặc video minh chứng
+                    <input type="file" name="return_evidence[]" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" multiple required>
+                  </label>
+                  <p class="muted">Tối đa 5 tệp, mỗi tệp tối đa 50 MB. Chọn ảnh rõ tình trạng sản phẩm hoặc video đóng gói/chứng từ.</p>
                   <?php if (($order['payment_method'] ?? '') === 'cod'): ?>
                     <p class="muted">Đơn COD sẽ được hoàn qua chuyển khoản sau khi cửa hàng nhận hàng.</p>
                     <label>Ngân hàng

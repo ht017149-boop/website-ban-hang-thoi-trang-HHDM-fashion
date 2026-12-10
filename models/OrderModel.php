@@ -99,6 +99,7 @@ class OrderModel extends BaseModel
             'return_bank_name' => 'VARCHAR(100) NULL',
             'return_account_name' => 'VARCHAR(150) NULL',
             'return_account_number' => 'VARCHAR(30) NULL',
+            'return_evidence_media' => 'TEXT NULL',
             'refund_evidence_image' => 'VARCHAR(500) NULL',
         ];
         $existing = $this->pdo->prepare(
@@ -528,7 +529,7 @@ class OrderModel extends BaseModel
         }
     }
 
-    public function requestReturnByUser(int $orderId, int $userId, string $reason, array $bankDetails = []): bool
+    public function requestReturnByUser(int $orderId, int $userId, string $reason, array $bankDetails = [], string $evidenceMedia = ''): bool
     {
         $reason = trim($reason);
         if ($reason === '' || mb_strlen($reason) > 500) {
@@ -559,7 +560,9 @@ class OrderModel extends BaseModel
                     return_requested_at = CURRENT_TIMESTAMP, return_reviewed_at = NULL,
                     return_admin_note = NULL, return_received_at = NULL,
                     return_bank_name = :bank_name, return_account_name = :account_name,
-                   return_account_number = :account_number, archived_at = NULL
+                   return_account_number = :account_number,
+                   return_evidence_media = COALESCE(NULLIF(:evidence_media, ''), return_evidence_media),
+                   archived_at = NULL
              WHERE order_id = :order_id AND user_id = :user_id AND status = 'completed'
                AND COALESCE(delivered_at, order_date) >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)
                AND return_request_status IN ('none', 'rejected') AND refund_status = 'none'"
@@ -569,6 +572,7 @@ class OrderModel extends BaseModel
             'bank_name' => $bankName !== '' ? $bankName : null,
             'account_name' => $accountName !== '' ? $accountName : null,
             'account_number' => $accountNumber !== '' ? $accountNumber : null,
+            'evidence_media' => $evidenceMedia,
             'order_id' => $orderId,
             'user_id' => $userId,
         ]);
@@ -769,7 +773,7 @@ class OrderModel extends BaseModel
                 "UPDATE orders SET refund_status = 'refunded', refund_note = :note,
                         refund_evidence_image = COALESCE(NULLIF(:evidence_image, ''), refund_evidence_image),
                         return_request_status = CASE WHEN return_request_status = 'received' THEN 'completed' ELSE return_request_status END,
-                        archived_at = CURRENT_TIMESTAMP
+                        archived_at = NULL
                  WHERE order_id = :order_id AND refund_status = 'pending'
                    AND (status = 'cancelled' OR (status = 'completed' AND return_request_status = 'received'))"
             );
@@ -794,8 +798,7 @@ class OrderModel extends BaseModel
         if ($archived) {
             $statement = $this->pdo->prepare(
                 "UPDATE orders SET archived_at = CURRENT_TIMESTAMP
-                 WHERE order_id = :order_id AND status IN ('cancelled', 'completed') AND archived_at IS NULL
-                   AND return_request_status NOT IN ('requested', 'approved', 'received')"
+                 WHERE order_id = :order_id AND status = 'cancelled' AND archived_at IS NULL"
             );
         } else {
             $statement = $this->pdo->prepare(
@@ -830,8 +833,10 @@ class OrderModel extends BaseModel
                     o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
                     o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
                     o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    o.coupon_code, o.discount_amount,
                     o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
                     o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
+                    o.return_evidence_media,
                     o.refund_evidence_image,
                     op.status AS payment_status, op.paid_at
              FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
@@ -851,8 +856,10 @@ class OrderModel extends BaseModel
                     o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
                     o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
                     o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    o.coupon_code, o.discount_amount,
                     o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
                     o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
+                    o.return_evidence_media,
                     o.refund_evidence_image,
                     op.status AS payment_status, op.paid_at
              FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
@@ -868,14 +875,14 @@ class OrderModel extends BaseModel
         $this->issueLateDeliveryVouchers();
         if (!$includeArchived) {
             $this->pdo->exec(
+                "UPDATE orders SET archived_at = NULL
+                 WHERE status = 'completed' AND archived_at IS NOT NULL"
+            );
+            $this->pdo->exec(
                 "UPDATE orders SET archived_at = CURRENT_TIMESTAMP
                  WHERE archived_at IS NULL
                    AND (
                      status = 'cancelled'
-                     OR (
-                       status = 'completed'
-                       AND return_request_status NOT IN ('requested', 'approved', 'received')
-                     )
                    )"
             );
         }
@@ -885,8 +892,10 @@ class OrderModel extends BaseModel
                     o.recipient_phone, o.expected_delivery_from, o.expected_delivery_to, o.shipping_company,
                     o.tracking_number, o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason,
                     o.cancel_requested_at, o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at, o.archived_at,
+                    o.coupon_code, o.discount_amount,
                     o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
                     o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
+                    o.return_evidence_media,
                     o.refund_evidence_image,
                     op.status AS payment_status, op.paid_at, u.full_name, u.email
              FROM orders o INNER JOIN users u ON u.user_id = o.user_id
@@ -920,7 +929,7 @@ class OrderModel extends BaseModel
             $statement = $this->pdo->prepare(
                 "UPDATE orders SET status = 'completed', delivered_at = CURRENT_TIMESTAMP,
                         cod_collected_at = CASE WHEN payment_method = 'cod' THEN CURRENT_TIMESTAMP ELSE cod_collected_at END,
-                        archived_at = CURRENT_TIMESTAMP
+                         archived_at = NULL
                  WHERE order_id = :order_id AND status = 'shipping'"
             );
             $statement->execute(['order_id' => $orderId]);

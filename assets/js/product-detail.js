@@ -51,6 +51,11 @@
         document.body.classList.remove("drawer-open");
     }
     function renderCart() {
+        if (document.body.dataset.userRole === "admin") {
+            const cartCount = document.getElementById("cart-count");
+            if (cartCount) cartCount.textContent = "0";
+            return;
+        }
         const count = isLoggedIn ? cart.reduce((sum, item) => sum + item.quantity, 0) : 0;
         const selectedCart = cart.filter((item) => item.selected !== false);
         const selectedQuantity = selectedCart.reduce((sum, item) => sum + item.quantity, 0);
@@ -76,7 +81,7 @@
             document.querySelector(".checkout-button").disabled = true;
             return;
         }
-        document.querySelector(".checkout-button").disabled = selectedCart.length === 0;
+        document.querySelector(".checkout-button").disabled = document.body.dataset.userRole === "admin" || selectedCart.length === 0;
         list.innerHTML = cart
             .map(
                 (item) =>
@@ -104,8 +109,8 @@
             )
             .join("");
     }
-    document.getElementById("cart-trigger").addEventListener("click", showCart);
-    document.getElementById("cart-close").addEventListener("click", hideCart);
+    document.getElementById("cart-trigger")?.addEventListener("click", showCart);
+    document.getElementById("cart-close")?.addEventListener("click", hideCart);
     backdrop.addEventListener("click", hideCart);
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape") hideCart();
@@ -128,6 +133,10 @@
         return true;
     }
     function addToCart(openAfter) {
+        if (document.body.dataset.userRole === "admin") {
+            toast("Tài khoản quản trị viên không được phép đặt hàng.");
+            return;
+        }
         if (!isLoggedIn) {
             toast("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.");
             setTimeout(() => {
@@ -220,7 +229,11 @@
             renderCart();
         }
     });
-    document.querySelector(".checkout-button").addEventListener("click", () => {
+    document.querySelector(".checkout-button")?.addEventListener("click", () => {
+        if (document.body.dataset.userRole === "admin") {
+            alert("Tài khoản quản trị viên không được phép đặt hàng.");
+            return;
+        }
         const selectedCart = cart.filter((item) => item.selected !== false);
         if (!selectedCart.length) return;
         const amount = selectedCart.reduce((sum, item) => sum + item.price * item.quantity, 0);
@@ -233,7 +246,7 @@
             renderCart();
         } });
     });
-    document.getElementById("cart-items").addEventListener("change", (event) => {
+    document.getElementById("cart-items")?.addEventListener("change", (event) => {
         const checkbox = event.target.closest("[data-select]");
         if (!checkbox) return;
         const item = cart.find((entry) => entry.key === checkbox.dataset.select);
@@ -241,7 +254,7 @@
         saveCart();
         renderCart();
     });
-    document.getElementById("cart-select-all").addEventListener("change", (event) => {
+    document.getElementById("cart-select-all")?.addEventListener("change", (event) => {
         cart.forEach((item) => (item.selected = event.target.checked));
         saveCart();
         renderCart();

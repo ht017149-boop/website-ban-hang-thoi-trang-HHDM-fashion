@@ -9,4 +9,5 @@ ALTER TABLE orders
   ADD COLUMN return_received_at DATETIME NULL,
   ADD COLUMN return_bank_name VARCHAR(100) NULL,
   ADD COLUMN return_account_name VARCHAR(150) NULL,
-  ADD COLUMN return_account_number VARCHAR(30) NULL;
+  ADD COLUMN return_account_number VARCHAR(30) NULL,
+  ADD COLUMN return_evidence_media TEXT NULL;
