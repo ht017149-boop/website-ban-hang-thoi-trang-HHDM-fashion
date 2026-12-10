@@ -194,7 +194,8 @@ class CouponModel extends BaseModel
                AND (c.usage_limit IS NULL OR c.used_count < c.usage_limit)
                AND (
                    SELECT COUNT(*) FROM orders o
-                   WHERE o.user_id = :user_id AND o.coupon_id = c.coupon_id AND o.status <> 'cancelled'
+                   INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                   WHERE o.user_id = :user_id AND o.coupon_id = c.coupon_id AND ws.status <> 'cancelled'
                ) < c.per_user_limit
              ORDER BY c.min_order_amount ASC, c.coupon_id DESC
              LIMIT 10"
