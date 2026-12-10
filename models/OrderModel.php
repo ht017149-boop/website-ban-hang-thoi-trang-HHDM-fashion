@@ -26,13 +26,102 @@ class OrderModel extends BaseModel
 
     private static bool $workflowSchemaEnsured = false;
     private static bool $reviewSchemaEnsured = false;
+    private static bool $statusHistorySchemaEnsured = false;
 
     public function __construct()
     {
         parent::__construct();
         $this->ensureWorkflowSchema();
+        $this->ensureStatusHistorySchema();
         $this->ensureReviewSchema();
         (new CouponModel())->ensureSchema();
+    }
+
+    private function ensureStatusHistorySchema(): void
+    {
+        if (self::$statusHistorySchemaEnsured) return;
+        $this->pdo->exec(
+            "CREATE TABLE IF NOT EXISTS order_status_history (
+                history_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                order_id BIGINT UNSIGNED NOT NULL,
+                previous_status VARCHAR(30) NULL,
+                status VARCHAR(30) NOT NULL,
+                workflow_type VARCHAR(30) NOT NULL DEFAULT 'order',
+                workflow_status VARCHAR(30) NOT NULL,
+                note VARCHAR(500) NULL,
+                actor_type VARCHAR(20) NOT NULL DEFAULT 'system',
+                actor_id BIGINT UNSIGNED NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (history_id),
+                KEY idx_order_status_history_order (order_id, created_at),
+                KEY idx_order_status_history_status (status)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $this->pdo->exec(
+            "INSERT INTO order_status_history
+                (order_id, previous_status, status, workflow_type, workflow_status, note, actor_type)
+             SELECT ws.order_id, NULL, ws.status,
+                    CASE
+                      WHEN ws.return_request_status <> 'none' THEN 'return'
+                      WHEN ws.cancel_request_status <> 'none' THEN 'cancel'
+                      WHEN ws.refund_status <> 'none' THEN 'refund'
+                      ELSE 'order'
+                    END,
+                    CASE
+                      WHEN ws.return_request_status <> 'none' THEN ws.return_request_status
+                      WHEN ws.cancel_request_status <> 'none' THEN ws.cancel_request_status
+                      WHEN ws.refund_status <> 'none' THEN ws.refund_status
+                      ELSE ws.status
+                    END,
+                    'Khởi tạo lịch sử từ dữ liệu đơn hàng hiện có',
+                    'system'
+             FROM order_workflow_state ws
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM order_status_history h WHERE h.order_id = ws.order_id
+             )"
+        );
+        self::$statusHistorySchemaEnsured = true;
+    }
+
+    private function recordStatusHistory(
+        int $orderId,
+        string $previousStatus,
+        string $status,
+        string $workflowType = 'order',
+        string $workflowStatus = '',
+        string $note = '',
+        string $actorType = 'system',
+        ?int $actorId = null
+    ): void {
+        $statement = $this->pdo->prepare(
+            'INSERT INTO order_status_history
+                (order_id, previous_status, status, workflow_type, workflow_status, note, actor_type, actor_id)
+             VALUES
+                (:order_id, :previous_status, :status, :workflow_type, :workflow_status, :note, :actor_type, :actor_id)'
+        );
+        $statement->execute([
+            'order_id' => $orderId,
+            'previous_status' => $previousStatus !== '' ? $previousStatus : null,
+            'status' => $status,
+            'workflow_type' => $workflowType,
+            'workflow_status' => $workflowStatus !== '' ? $workflowStatus : $status,
+            'note' => $note !== '' ? $note : null,
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+        ]);
+    }
+
+    public function getOrderStatusHistory(int $orderId): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT history_id, order_id, previous_status, status, workflow_type,
+                    workflow_status, note, actor_type, actor_id, created_at
+             FROM order_status_history
+             WHERE order_id = :order_id
+             ORDER BY created_at ASC, history_id ASC'
+        );
+        $statement->execute(['order_id' => $orderId]);
+        return $statement->fetchAll();
     }
 
     private function ensureReviewSchema(): void
@@ -80,48 +169,65 @@ class OrderModel extends BaseModel
     private function ensureWorkflowSchema(): void
     {
         if (self::$workflowSchemaEnsured) return;
-        $columns = [
-            'cancel_request_status' => "VARCHAR(20) NOT NULL DEFAULT 'none'",
-            'cancel_reason' => 'VARCHAR(500) NULL',
-            'cancel_requested_at' => 'DATETIME NULL',
-            'cancel_reviewed_at' => 'DATETIME NULL',
-            'cancel_admin_note' => 'VARCHAR(500) NULL',
-            'refund_status' => "VARCHAR(20) NOT NULL DEFAULT 'none'",
-            'refund_note' => 'VARCHAR(500) NULL',
-            'cod_collected_at' => 'DATETIME NULL',
-            'archived_at' => 'DATETIME NULL',
-            'return_request_status' => "VARCHAR(20) NOT NULL DEFAULT 'none'",
-            'return_reason' => 'VARCHAR(500) NULL',
-            'return_requested_at' => 'DATETIME NULL',
-            'return_reviewed_at' => 'DATETIME NULL',
-            'return_admin_note' => 'VARCHAR(500) NULL',
-            'return_received_at' => 'DATETIME NULL',
-            'return_bank_name' => 'VARCHAR(100) NULL',
-            'return_account_name' => 'VARCHAR(150) NULL',
-            'return_account_number' => 'VARCHAR(30) NULL',
-            'return_evidence_media' => 'TEXT NULL',
-            'refund_evidence_image' => 'VARCHAR(500) NULL',
-        ];
+        $this->pdo->exec(
+            "CREATE TABLE IF NOT EXISTS order_workflow_state (
+                order_id BIGINT UNSIGNED NOT NULL,
+                status VARCHAR(30) NOT NULL DEFAULT 'pending',
+                cancel_request_status VARCHAR(20) NOT NULL DEFAULT 'none',
+                cancel_reason VARCHAR(500) NULL,
+                cancel_requested_at DATETIME NULL,
+                cancel_reviewed_at DATETIME NULL,
+                cancel_admin_note VARCHAR(500) NULL,
+                refund_status VARCHAR(20) NOT NULL DEFAULT 'none',
+                refund_note VARCHAR(500) NULL,
+                archived_at DATETIME NULL,
+                return_request_status VARCHAR(20) NOT NULL DEFAULT 'none',
+                return_reason VARCHAR(500) NULL,
+                return_requested_at DATETIME NULL,
+                return_reviewed_at DATETIME NULL,
+                return_admin_note VARCHAR(500) NULL,
+                return_received_at DATETIME NULL,
+                return_bank_name VARCHAR(100) NULL,
+                return_account_name VARCHAR(150) NULL,
+                return_account_number VARCHAR(30) NULL,
+                refund_evidence_image VARCHAR(500) NULL,
+                return_evidence_media TEXT NULL,
+                PRIMARY KEY (order_id),
+                KEY idx_order_workflow_status (status),
+                KEY idx_order_workflow_archived (archived_at),
+                CONSTRAINT fk_order_workflow_state_order
+                    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
         $existing = $this->pdo->prepare(
             'SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name'
         );
         $existing->execute(['table_name' => 'orders']);
         $known = array_fill_keys($existing->fetchAll(PDO::FETCH_COLUMN), true);
-        foreach ($columns as $name => $definition) {
-            if (isset($known[$name])) continue;
-            try {
-                $this->pdo->exec('ALTER TABLE orders ADD COLUMN `' . $name . '` ' . $definition);
-            } catch (PDOException $exception) {
-                // Another request may have added this column after the metadata check.
-                if ($exception->getCode() !== '42S21' && (int) ($exception->errorInfo[1] ?? 0) !== 1060) {
-                    throw new RuntimeException(
-                        'Order workflow database columns are missing. Run database/add_order_cancellation_workflow.sql.',
-                        0,
-                        $exception
-                    );
-                }
-            }
+        $workflowColumns = [
+            'status', 'cancel_request_status', 'cancel_reason', 'cancel_requested_at',
+            'cancel_reviewed_at', 'cancel_admin_note', 'refund_status', 'refund_note',
+            'archived_at', 'return_request_status', 'return_reason', 'return_requested_at',
+            'return_reviewed_at', 'return_admin_note', 'return_received_at', 'return_bank_name',
+            'return_account_name', 'return_account_number', 'refund_evidence_image',
+            'return_evidence_media',
+        ];
+        if (count(array_intersect($workflowColumns, array_keys($known))) === count($workflowColumns)) {
+            $this->pdo->exec(
+                "INSERT IGNORE INTO order_workflow_state
+                    (order_id, status, cancel_request_status, cancel_reason, cancel_requested_at,
+                     cancel_reviewed_at, cancel_admin_note, refund_status, refund_note, archived_at,
+                     return_request_status, return_reason, return_requested_at, return_reviewed_at,
+                     return_admin_note, return_received_at, return_bank_name, return_account_name,
+                     return_account_number, refund_evidence_image, return_evidence_media)
+                 SELECT order_id, status, cancel_request_status, cancel_reason, cancel_requested_at,
+                        cancel_reviewed_at, cancel_admin_note, refund_status, refund_note, archived_at,
+                        return_request_status, return_reason, return_requested_at, return_reviewed_at,
+                        return_admin_note, return_received_at, return_bank_name, return_account_name,
+                        return_account_number, refund_evidence_image, return_evidence_media
+                 FROM orders"
+            );
         }
         self::$workflowSchemaEnsured = true;
     }
@@ -336,9 +442,9 @@ class OrderModel extends BaseModel
             $coupon = $pricing['coupon'];
 
             $order = $this->pdo->prepare(
-                "INSERT INTO orders (user_id, recipient_name, recipient_phone, total_amount, status, payment_method,
+                "INSERT INTO orders (user_id, recipient_name, recipient_phone, total_amount, payment_method,
                         expected_delivery_from, expected_delivery_to, shipping_address, coupon_id, coupon_code, discount_amount, note)
-                 VALUES (:user_id, :recipient_name, :recipient_phone, :total_amount, :status, :payment_method,
+                 VALUES (:user_id, :recipient_name, :recipient_phone, :total_amount, :payment_method,
                         :expected_delivery_from, :expected_delivery_to, :shipping_address, :coupon_id, :coupon_code, :discount_amount, :note)"
             );
             $order->execute([
@@ -346,7 +452,6 @@ class OrderModel extends BaseModel
                 'recipient_name' => $recipient,
                 'recipient_phone' => $phone,
                 'total_amount' => $total,
-                'status' => 'pending',
                 'payment_method' => $paymentMethod,
                 'expected_delivery_from' => null,
                 'expected_delivery_to' => null,
@@ -357,6 +462,11 @@ class OrderModel extends BaseModel
                 'note' => $pricing['note'],
             ]);
             $orderId = (int) $this->pdo->lastInsertId();
+            $this->pdo->prepare(
+                "INSERT INTO order_workflow_state (order_id, status)
+                 VALUES (:order_id, 'pending')"
+            )->execute(['order_id' => $orderId]);
+            $this->recordStatusHistory($orderId, '', 'pending', 'order', 'pending', 'Đơn hàng được tạo');
             $lineInsert = $this->pdo->prepare(
                 'INSERT INTO order_items (order_id, product_id, variant_id, quantity, unit_price, subtotal)
                  VALUES (:order_id, :product_id, :variant_id, :quantity, :unit_price, :subtotal)'
@@ -427,7 +537,11 @@ class OrderModel extends BaseModel
     {
         $this->pdo->beginTransaction();
         try {
-            $orderLock = $this->pdo->prepare('SELECT status, coupon_id FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $orderLock = $this->pdo->prepare(
+                'SELECT ws.status, o.coupon_id FROM orders o
+                 INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE o.order_id = :order_id FOR UPDATE'
+            );
             $orderLock->execute(['order_id' => $orderId]);
             $orderRow = $orderLock->fetch();
             if (!$orderRow || $orderRow['status'] !== 'pending') {
@@ -445,7 +559,14 @@ class OrderModel extends BaseModel
             if ($productIds) {
                 $this->pdo->exec('UPDATE products p SET p.stock_quantity = (SELECT COALESCE(SUM(pv.stock_quantity),0) FROM product_variants pv WHERE pv.product_id=p.product_id AND pv.status=\'active\') WHERE p.product_id IN (' . implode(',', array_unique($productIds)) . ')');
             }
-            $this->pdo->prepare("UPDATE orders SET status = 'cancelled', archived_at = CURRENT_TIMESTAMP WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
+            $cancelUpdate = $this->pdo->prepare(
+                "UPDATE order_workflow_state SET status = 'cancelled', archived_at = CURRENT_TIMESTAMP
+                 WHERE order_id = :order_id AND status = 'pending'"
+            );
+            $cancelUpdate->execute(['order_id' => $orderId]);
+            if ($cancelUpdate->rowCount() === 1) {
+                $this->recordStatusHistory($orderId, 'pending', 'cancelled', 'cancel', 'cancelled', 'Đơn hàng bị hủy do thanh toán không hoàn tất', 'system');
+            }
             $this->pdo->prepare("UPDATE order_payments SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")->execute(['order_id' => $orderId]);
             $this->releaseOrderPromotions($orderId, $orderRow['coupon_id'] !== null ? (int) $orderRow['coupon_id'] : null);
             $this->pdo->commit();
@@ -462,13 +583,16 @@ class OrderModel extends BaseModel
             throw new InvalidArgumentException('Vui lòng chọn một lý do hủy đơn hợp lệ.');
         }
         $statement = $this->pdo->prepare(
-            "UPDATE orders SET cancel_request_status = 'requested', cancel_reason = :reason,
-                    cancel_requested_at = CURRENT_TIMESTAMP, cancel_reviewed_at = NULL, cancel_admin_note = NULL
-             WHERE order_id = :order_id AND user_id = :user_id AND status = 'pending'
-               AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
+            "UPDATE order_workflow_state ws INNER JOIN orders o ON o.order_id = ws.order_id
+             SET ws.cancel_request_status = 'requested', ws.cancel_reason = :reason,
+                    ws.cancel_requested_at = CURRENT_TIMESTAMP, ws.cancel_reviewed_at = NULL, ws.cancel_admin_note = NULL
+             WHERE o.order_id = :order_id AND o.user_id = :user_id AND ws.status = 'pending'
+               AND o.shipped_at IS NULL AND ws.cancel_request_status IN ('none', 'rejected')"
         );
         $statement->execute(['reason' => $reason, 'order_id' => $orderId, 'user_id' => $userId]);
-        return $statement->rowCount() === 1;
+        $updated = $statement->rowCount() === 1;
+        if ($updated) $this->recordStatusHistory($orderId, 'pending', 'pending', 'cancel', 'requested', $reason, 'user', $userId);
+        return $updated;
     }
 
     public function submitOrderReview(int $orderId, int $userId, int $productId, int $rating, string $content): bool
@@ -481,8 +605,9 @@ class OrderModel extends BaseModel
         $this->pdo->beginTransaction();
         try {
             $orderLock = $this->pdo->prepare(
-                "SELECT status, return_request_status FROM orders
-                 WHERE order_id = :order_id AND user_id = :user_id FOR UPDATE"
+                "SELECT ws.status, ws.return_request_status FROM orders o
+                 INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE o.order_id = :order_id AND o.user_id = :user_id FOR UPDATE"
             );
             $orderLock->execute(['order_id' => $orderId, 'user_id' => $userId]);
             $order = $orderLock->fetch();
@@ -540,8 +665,9 @@ class OrderModel extends BaseModel
         $accountName = trim((string) ($bankDetails['account_name'] ?? ''));
         $accountNumber = trim((string) ($bankDetails['account_number'] ?? ''));
         $paymentMethodLookup = $this->pdo->prepare(
-            "SELECT payment_method FROM orders
-             WHERE order_id = :order_id AND user_id = :user_id AND status = 'completed'"
+            "SELECT o.payment_method FROM orders o
+             INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+             WHERE o.order_id = :order_id AND o.user_id = :user_id AND ws.status = 'completed'"
         );
         $paymentMethodLookup->execute(['order_id' => $orderId, 'user_id' => $userId]);
         $paymentMethod = $paymentMethodLookup->fetchColumn();
@@ -556,16 +682,17 @@ class OrderModel extends BaseModel
         }
 
         $statement = $this->pdo->prepare(
-            "UPDATE orders SET return_request_status = 'requested', return_reason = :reason,
-                    return_requested_at = CURRENT_TIMESTAMP, return_reviewed_at = NULL,
-                    return_admin_note = NULL, return_received_at = NULL,
-                    return_bank_name = :bank_name, return_account_name = :account_name,
-                   return_account_number = :account_number,
-                   return_evidence_media = COALESCE(NULLIF(:evidence_media, ''), return_evidence_media),
-                   archived_at = NULL
-             WHERE order_id = :order_id AND user_id = :user_id AND status = 'completed'
-               AND COALESCE(delivered_at, order_date) >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)
-               AND return_request_status IN ('none', 'rejected') AND refund_status = 'none'"
+            "UPDATE order_workflow_state ws INNER JOIN orders o ON o.order_id = ws.order_id
+             SET ws.return_request_status = 'requested', ws.return_reason = :reason,
+                 ws.return_requested_at = CURRENT_TIMESTAMP, ws.return_reviewed_at = NULL,
+                 ws.return_admin_note = NULL, ws.return_received_at = NULL,
+                 ws.return_bank_name = :bank_name, ws.return_account_name = :account_name,
+                 ws.return_account_number = :account_number,
+                 ws.return_evidence_media = COALESCE(NULLIF(:evidence_media, ''), ws.return_evidence_media),
+                 ws.archived_at = NULL
+             WHERE o.order_id = :order_id AND o.user_id = :user_id AND ws.status = 'completed'
+               AND COALESCE(o.delivered_at, o.order_date) >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 7 DAY)
+               AND ws.return_request_status IN ('none', 'rejected') AND ws.refund_status = 'none'"
         );
         $statement->execute([
             'reason' => $reason,
@@ -576,7 +703,9 @@ class OrderModel extends BaseModel
             'order_id' => $orderId,
             'user_id' => $userId,
         ]);
-        return $statement->rowCount() === 1;
+        $updated = $statement->rowCount() === 1;
+        if ($updated) $this->recordStatusHistory($orderId, 'completed', 'completed', 'return', 'requested', $reason, 'user', $userId);
+        return $updated;
     }
 
     public function reviewReturnRequest(int $orderId, bool $approve, string $adminNote = ''): bool
@@ -587,7 +716,7 @@ class OrderModel extends BaseModel
         }
         $status = $approve ? 'approved' : 'rejected';
         $statement = $this->pdo->prepare(
-            "UPDATE orders SET return_request_status = :status, return_reviewed_at = CURRENT_TIMESTAMP,
+            "UPDATE order_workflow_state SET return_request_status = :status, return_reviewed_at = CURRENT_TIMESTAMP,
                     return_admin_note = :note
              WHERE order_id = :order_id AND status = 'completed' AND return_request_status = 'requested'"
         );
@@ -596,7 +725,9 @@ class OrderModel extends BaseModel
             'note' => $adminNote !== '' ? $adminNote : null,
             'order_id' => $orderId,
         ]);
-        return $statement->rowCount() === 1;
+        $updated = $statement->rowCount() === 1;
+        if ($updated) $this->recordStatusHistory($orderId, 'completed', 'completed', 'return', $status, $adminNote, 'admin');
+        return $updated;
     }
 
     public function markReturnReceived(int $orderId): bool
@@ -604,7 +735,7 @@ class OrderModel extends BaseModel
         $this->pdo->beginTransaction();
         try {
             $lock = $this->pdo->prepare(
-                'SELECT status, return_request_status, refund_status FROM orders WHERE order_id = :order_id FOR UPDATE'
+                'SELECT status, return_request_status, refund_status FROM order_workflow_state WHERE order_id = :order_id FOR UPDATE'
             );
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
@@ -616,11 +747,15 @@ class OrderModel extends BaseModel
 
             $this->restoreOrderStock($orderId);
             $update = $this->pdo->prepare(
-                "UPDATE orders SET return_request_status = 'received', return_received_at = CURRENT_TIMESTAMP,
+                "UPDATE order_workflow_state SET return_request_status = 'received', return_received_at = CURRENT_TIMESTAMP,
                         refund_status = 'pending'
                  WHERE order_id = :order_id AND return_request_status = 'approved'"
             );
             $update->execute(['order_id' => $orderId]);
+            if ($update->rowCount() === 1) {
+                $this->recordStatusHistory($orderId, 'completed', 'completed', 'return', 'received', 'Cửa hàng đã nhận hàng trả lại', 'admin');
+                $this->recordStatusHistory($orderId, 'completed', 'completed', 'refund', 'pending', 'Chờ hoàn tiền', 'admin');
+            }
             $this->pdo->commit();
             return $update->rowCount() === 1;
         } catch (Throwable $exception) {
@@ -641,8 +776,12 @@ class OrderModel extends BaseModel
         }
         $statement = $this->pdo->prepare(
             "UPDATE orders SET recipient_name = :recipient, recipient_phone = :phone, shipping_address = :address
-             WHERE order_id = :order_id AND user_id = :user_id AND status IN ('pending', 'confirmed')
-               AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
+             WHERE order_id = :order_id AND user_id = :user_id AND shipped_at IS NULL
+               AND EXISTS (
+                 SELECT 1 FROM order_workflow_state ws
+                 WHERE ws.order_id = orders.order_id AND ws.status IN ('pending', 'confirmed')
+                   AND ws.cancel_request_status IN ('none', 'rejected')
+               )"
         );
         $statement->execute([
             'recipient' => $recipient,
@@ -656,8 +795,12 @@ class OrderModel extends BaseModel
         $check = $this->pdo->prepare(
             "SELECT recipient_name, recipient_phone, shipping_address
              FROM orders
-             WHERE order_id = :order_id AND user_id = :user_id AND status IN ('pending', 'confirmed')
-               AND shipped_at IS NULL AND cancel_request_status IN ('none', 'rejected')"
+             WHERE order_id = :order_id AND user_id = :user_id AND shipped_at IS NULL
+               AND EXISTS (
+                 SELECT 1 FROM order_workflow_state ws
+                 WHERE ws.order_id = orders.order_id AND ws.status IN ('pending', 'confirmed')
+                   AND ws.cancel_request_status IN ('none', 'rejected')
+               )"
         );
         $check->execute(['order_id' => $orderId, 'user_id' => $userId]);
         $saved = $check->fetch();
@@ -673,7 +816,11 @@ class OrderModel extends BaseModel
         if (mb_strlen($adminNote) > 500) throw new InvalidArgumentException('Ghi chú admin tối đa 500 ký tự.');
         $this->pdo->beginTransaction();
         try {
-            $lock = $this->pdo->prepare('SELECT status, shipped_at, cancel_request_status, coupon_id FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $lock = $this->pdo->prepare(
+                'SELECT ws.status, o.shipped_at, ws.cancel_request_status, o.coupon_id
+                 FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE o.order_id = :order_id FOR UPDATE'
+            );
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
             if (!$order || $order['cancel_request_status'] !== 'requested') {
@@ -691,7 +838,7 @@ class OrderModel extends BaseModel
                 $paid = $paymentStatus === 'paid';
                 $this->restoreOrderStock($orderId);
                 $update = $this->pdo->prepare(
-                    "UPDATE orders SET status = 'cancelled', cancel_request_status = 'approved',
+                    "UPDATE order_workflow_state SET status = 'cancelled', cancel_request_status = 'approved',
                             cancel_reviewed_at = CURRENT_TIMESTAMP, cancel_admin_note = :note,
                             refund_status = :refund_status, archived_at = CURRENT_TIMESTAMP
                      WHERE order_id = :order_id"
@@ -706,13 +853,17 @@ class OrderModel extends BaseModel
                 $this->releaseOrderPromotions($orderId, $order['coupon_id'] !== null ? (int) $order['coupon_id'] : null);
             } else {
                 $update = $this->pdo->prepare(
-                    "UPDATE orders SET cancel_request_status = 'rejected', cancel_reviewed_at = CURRENT_TIMESTAMP,
+                    "UPDATE order_workflow_state SET cancel_request_status = 'rejected', cancel_reviewed_at = CURRENT_TIMESTAMP,
                             cancel_admin_note = :note WHERE order_id = :order_id"
                 );
                 $update->execute([
                     'note' => $adminNote !== '' ? $adminNote : null,
                     'order_id' => $orderId,
                 ]);
+                $this->recordStatusHistory($orderId, $order['status'], $order['status'], 'cancel', 'rejected', $adminNote, 'admin');
+            }
+            if ($approve) {
+                $this->recordStatusHistory($orderId, $order['status'], 'cancelled', 'cancel', 'approved', $adminNote, 'admin');
             }
             $this->pdo->commit();
             return true;
@@ -728,7 +879,11 @@ class OrderModel extends BaseModel
         if ($reason === '' || mb_strlen($reason) > 500) throw new InvalidArgumentException('Nhập lý do hủy đơn (tối đa 500 ký tự).');
         $this->pdo->beginTransaction();
         try {
-            $lock = $this->pdo->prepare('SELECT status, shipped_at, cancel_request_status, coupon_id FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $lock = $this->pdo->prepare(
+                'SELECT ws.status, o.shipped_at, ws.cancel_request_status, o.coupon_id
+                 FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE o.order_id = :order_id FOR UPDATE'
+            );
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
             if (!$order || !in_array($order['status'], ['pending', 'confirmed'], true)
@@ -741,12 +896,13 @@ class OrderModel extends BaseModel
             $paid = $payment->fetchColumn() === 'paid';
             $this->restoreOrderStock($orderId);
             $update = $this->pdo->prepare(
-                "UPDATE orders SET status = 'cancelled', cancel_request_status = 'admin_cancelled',
+                "UPDATE order_workflow_state SET status = 'cancelled', cancel_request_status = 'admin_cancelled',
                         cancel_reason = :reason, cancel_reviewed_at = CURRENT_TIMESTAMP, cancel_admin_note = :admin_note,
                         refund_status = :refund_status, archived_at = CURRENT_TIMESTAMP
                  WHERE order_id = :order_id"
             );
             $update->execute(['reason' => $reason, 'admin_note' => $reason, 'refund_status' => $paid ? 'pending' : 'none', 'order_id' => $orderId]);
+            $this->recordStatusHistory($orderId, $order['status'], 'cancelled', 'cancel', 'admin_cancelled', $reason, 'admin');
             $this->pdo->prepare("UPDATE order_payments SET status = 'cancelled' WHERE order_id = :order_id AND status = 'pending'")
                 ->execute(['order_id' => $orderId]);
             $this->releaseOrderPromotions($orderId, $order['coupon_id'] !== null ? (int) $order['coupon_id'] : null);
@@ -769,8 +925,13 @@ class OrderModel extends BaseModel
         }
         $this->pdo->beginTransaction();
         try {
+            $refundLock = $this->pdo->prepare(
+                'SELECT status, return_request_status FROM order_workflow_state WHERE order_id = :order_id FOR UPDATE'
+            );
+            $refundLock->execute(['order_id' => $orderId]);
+            $refundOrder = $refundLock->fetch();
             $update = $this->pdo->prepare(
-                "UPDATE orders SET refund_status = 'refunded', refund_note = :note,
+                "UPDATE order_workflow_state SET refund_status = 'refunded', refund_note = :note,
                         refund_evidence_image = COALESCE(NULLIF(:evidence_image, ''), refund_evidence_image),
                         return_request_status = CASE WHEN return_request_status = 'received' THEN 'completed' ELSE return_request_status END,
                         archived_at = NULL
@@ -785,6 +946,15 @@ class OrderModel extends BaseModel
             $this->pdo->prepare(
                 "UPDATE order_payments SET status = 'refunded' WHERE order_id = :order_id AND status = 'paid'"
             )->execute(['order_id' => $orderId]);
+            $this->recordStatusHistory(
+                $orderId,
+                (string) ($refundOrder['status'] ?? 'completed'),
+                (string) ($refundOrder['status'] ?? 'completed'),
+                'refund',
+                'refunded',
+                $refundNote,
+                'admin'
+            );
             $this->pdo->commit();
             return true;
         } catch (Throwable $exception) {
@@ -797,12 +967,12 @@ class OrderModel extends BaseModel
     {
         if ($archived) {
             $statement = $this->pdo->prepare(
-                "UPDATE orders SET archived_at = CURRENT_TIMESTAMP
+                "UPDATE order_workflow_state SET archived_at = CURRENT_TIMESTAMP
                  WHERE order_id = :order_id AND status = 'cancelled' AND archived_at IS NULL"
             );
         } else {
             $statement = $this->pdo->prepare(
-                "UPDATE orders SET archived_at = NULL
+                "UPDATE order_workflow_state SET archived_at = NULL
                  WHERE order_id = :order_id AND status IN ('cancelled', 'completed') AND archived_at IS NOT NULL"
             );
         }
@@ -829,17 +999,18 @@ class OrderModel extends BaseModel
     {
         $this->issueLateDeliveryVouchers();
         $statement = $this->pdo->prepare(
-            'SELECT o.order_id, o.order_date, o.total_amount, o.status, o.payment_method, o.shipping_address, o.recipient_name, o.recipient_phone,
+            'SELECT o.order_id, o.order_date, o.total_amount, ws.status, o.payment_method, o.shipping_address, o.recipient_name, o.recipient_phone,
                     o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
-                    o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
-                    o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    o.shipped_at, o.delivered_at, o.note, ws.cancel_request_status, ws.cancel_reason, ws.cancel_requested_at,
+                    ws.cancel_reviewed_at, ws.cancel_admin_note, ws.refund_status, ws.refund_note, o.cod_collected_at,
                     o.coupon_code, o.discount_amount,
-                    o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
-                    o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
-                    o.return_evidence_media,
-                    o.refund_evidence_image,
+                    ws.return_request_status, ws.return_reason, ws.return_requested_at, ws.return_reviewed_at,
+                    ws.return_admin_note, ws.return_received_at, ws.return_bank_name, ws.return_account_name, ws.return_account_number,
+                    ws.return_evidence_media,
+                    ws.refund_evidence_image,
                     op.status AS payment_status, op.paid_at
-             FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
+             FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+             LEFT JOIN order_payments op ON op.order_id = o.order_id
              WHERE o.user_id = :user_id ORDER BY o.order_date DESC, o.order_id DESC'
         );
         $statement->execute(['user_id' => $userId]);
@@ -852,17 +1023,18 @@ class OrderModel extends BaseModel
         if ($orderId < 1 || $userId < 1) return null;
         $this->issueLateDeliveryVouchers();
         $statement = $this->pdo->prepare(
-            'SELECT o.order_id, o.order_date, o.total_amount, o.status, o.payment_method, o.shipping_address, o.recipient_name, o.recipient_phone,
+            'SELECT o.order_id, o.order_date, o.total_amount, ws.status, o.payment_method, o.shipping_address, o.recipient_name, o.recipient_phone,
                     o.expected_delivery_from, o.expected_delivery_to, o.shipping_company, o.tracking_number,
-                    o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason, o.cancel_requested_at,
-                    o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at,
+                    o.shipped_at, o.delivered_at, o.note, ws.cancel_request_status, ws.cancel_reason, ws.cancel_requested_at,
+                    ws.cancel_reviewed_at, ws.cancel_admin_note, ws.refund_status, ws.refund_note, o.cod_collected_at,
                     o.coupon_code, o.discount_amount,
-                    o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
-                    o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
-                    o.return_evidence_media,
-                    o.refund_evidence_image,
+                    ws.return_request_status, ws.return_reason, ws.return_requested_at, ws.return_reviewed_at,
+                    ws.return_admin_note, ws.return_received_at, ws.return_bank_name, ws.return_account_name, ws.return_account_number,
+                    ws.return_evidence_media,
+                    ws.refund_evidence_image,
                     op.status AS payment_status, op.paid_at
-             FROM orders o LEFT JOIN order_payments op ON op.order_id = o.order_id
+             FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+             LEFT JOIN order_payments op ON op.order_id = o.order_id
              WHERE o.order_id = :order_id AND o.user_id = :user_id'
         );
         $statement->execute(['order_id' => $orderId, 'user_id' => $userId]);
@@ -875,30 +1047,29 @@ class OrderModel extends BaseModel
         $this->issueLateDeliveryVouchers();
         if (!$includeArchived) {
             $this->pdo->exec(
-                "UPDATE orders SET archived_at = NULL
+                "UPDATE order_workflow_state SET archived_at = NULL
                  WHERE status = 'completed' AND archived_at IS NOT NULL"
             );
             $this->pdo->exec(
-                "UPDATE orders SET archived_at = CURRENT_TIMESTAMP
+                "UPDATE order_workflow_state SET archived_at = CURRENT_TIMESTAMP
                  WHERE archived_at IS NULL
-                   AND (
-                     status = 'cancelled'
-                   )"
+                   AND status = 'cancelled'"
             );
         }
-        $archiveCondition = $includeArchived ? 'o.archived_at IS NOT NULL' : 'o.archived_at IS NULL';
+        $archiveCondition = $includeArchived ? 'ws.archived_at IS NOT NULL' : 'ws.archived_at IS NULL';
         $orders = $this->pdo->query(
-            'SELECT o.order_id, o.order_date, o.total_amount, o.status, o.payment_method, o.shipping_address, o.recipient_name,
+            'SELECT o.order_id, o.order_date, o.total_amount, ws.status, o.payment_method, o.shipping_address, o.recipient_name,
                     o.recipient_phone, o.expected_delivery_from, o.expected_delivery_to, o.shipping_company,
-                    o.tracking_number, o.shipped_at, o.delivered_at, o.note, o.cancel_request_status, o.cancel_reason,
-                    o.cancel_requested_at, o.cancel_reviewed_at, o.cancel_admin_note, o.refund_status, o.refund_note, o.cod_collected_at, o.archived_at,
+                    o.tracking_number, o.shipped_at, o.delivered_at, o.note, ws.cancel_request_status, ws.cancel_reason,
+                    ws.cancel_requested_at, ws.cancel_reviewed_at, ws.cancel_admin_note, ws.refund_status, ws.refund_note, o.cod_collected_at, ws.archived_at,
                     o.coupon_code, o.discount_amount,
-                    o.return_request_status, o.return_reason, o.return_requested_at, o.return_reviewed_at,
-                    o.return_admin_note, o.return_received_at, o.return_bank_name, o.return_account_name, o.return_account_number,
-                    o.return_evidence_media,
-                    o.refund_evidence_image,
+                    ws.return_request_status, ws.return_reason, ws.return_requested_at, ws.return_reviewed_at,
+                    ws.return_admin_note, ws.return_received_at, ws.return_bank_name, ws.return_account_name, ws.return_account_number,
+                    ws.return_evidence_media,
+                    ws.refund_evidence_image,
                     op.status AS payment_status, op.paid_at, u.full_name, u.email
              FROM orders o INNER JOIN users u ON u.user_id = o.user_id
+             INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
              LEFT JOIN order_payments op ON op.order_id = o.order_id
              WHERE ' . $archiveCondition . '
              ORDER BY o.order_date DESC, o.order_id DESC'
@@ -911,30 +1082,56 @@ class OrderModel extends BaseModel
         if ($status === 'shipping') {
             $carrier = trim($carrier);
             $trackingNumber = trim($trackingNumber);
-            $statement = $this->pdo->prepare(
-                "UPDATE orders SET status = 'shipping',
-                        shipping_company = COALESCE(NULLIF(:carrier, ''), shipping_company),
-                        tracking_number = COALESCE(NULLIF(:tracking, ''), tracking_number),
-                        shipped_at = COALESCE(shipped_at, CURRENT_TIMESTAMP)
-                 WHERE order_id = :order_id AND status = 'confirmed' AND cancel_request_status <> 'requested'"
-            );
-            $statement->execute([
-                'carrier' => $carrier,
-                'tracking' => $trackingNumber,
-                'order_id' => $orderId,
-            ]);
-            return $statement->rowCount() === 1;
+            $this->pdo->beginTransaction();
+            try {
+                $statement = $this->pdo->prepare(
+                    "UPDATE order_workflow_state SET status = 'shipping'
+                     WHERE order_id = :order_id AND status = 'confirmed' AND cancel_request_status <> 'requested'"
+                );
+                $statement->execute(['order_id' => $orderId]);
+                $updated = $statement->rowCount() === 1;
+                if ($updated) {
+                    $delivery = $this->pdo->prepare(
+                        'UPDATE orders SET shipping_company = COALESCE(NULLIF(:carrier, \'\'), shipping_company),
+                                tracking_number = COALESCE(NULLIF(:tracking, \'\'), tracking_number),
+                                shipped_at = COALESCE(shipped_at, CURRENT_TIMESTAMP)
+                         WHERE order_id = :order_id'
+                    );
+                    $delivery->execute(['carrier' => $carrier, 'tracking' => $trackingNumber, 'order_id' => $orderId]);
+                    $this->recordStatusHistory($orderId, 'confirmed', 'shipping');
+                }
+                $this->pdo->commit();
+                return $updated;
+            } catch (Throwable $exception) {
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+                throw $exception;
+            }
         }
         if ($status === 'completed') {
-            $statement = $this->pdo->prepare(
-                "UPDATE orders SET status = 'completed', delivered_at = CURRENT_TIMESTAMP,
-                        cod_collected_at = CASE WHEN payment_method = 'cod' THEN CURRENT_TIMESTAMP ELSE cod_collected_at END,
-                         archived_at = NULL
-                 WHERE order_id = :order_id AND status = 'shipping'"
-            );
-            $statement->execute(['order_id' => $orderId]);
-            if ($statement->rowCount() === 1) $this->issueLateDeliveryVouchers();
-            return $statement->rowCount() === 1;
+            $this->pdo->beginTransaction();
+            try {
+                $statement = $this->pdo->prepare(
+                    "UPDATE order_workflow_state SET status = 'completed', archived_at = NULL
+                     WHERE order_id = :order_id AND status = 'shipping'"
+                );
+                $statement->execute(['order_id' => $orderId]);
+                $updated = $statement->rowCount() === 1;
+                if ($updated) {
+                    $delivery = $this->pdo->prepare(
+                        "UPDATE orders SET delivered_at = CURRENT_TIMESTAMP,
+                                cod_collected_at = CASE WHEN payment_method = 'cod' THEN CURRENT_TIMESTAMP ELSE cod_collected_at END
+                         WHERE order_id = :order_id"
+                    );
+                    $delivery->execute(['order_id' => $orderId]);
+                    $this->recordStatusHistory($orderId, 'shipping', 'completed');
+                }
+                $this->pdo->commit();
+                if ($updated) $this->issueLateDeliveryVouchers();
+                return $updated;
+            } catch (Throwable $exception) {
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+                throw $exception;
+            }
         }
         return false;
     }
@@ -944,7 +1141,9 @@ class OrderModel extends BaseModel
         $this->pdo->beginTransaction();
         try {
             $lock = $this->pdo->prepare(
-                'SELECT status, payment_method, cancel_request_status FROM orders WHERE order_id = :order_id FOR UPDATE'
+                'SELECT ws.status, o.payment_method, ws.cancel_request_status
+                 FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE o.order_id = :order_id FOR UPDATE'
             );
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
@@ -965,13 +1164,19 @@ class OrderModel extends BaseModel
             }
 
             $update = $this->pdo->prepare(
-                "UPDATE orders SET status = 'confirmed',
-                        expected_delivery_from = DATE_ADD(CURRENT_DATE(), INTERVAL 3 DAY),
-                        expected_delivery_to = DATE_ADD(CURRENT_DATE(), INTERVAL 5 DAY)
+                "UPDATE order_workflow_state SET status = 'confirmed'
                  WHERE order_id = :order_id AND status = 'pending'"
             );
             $update->execute(['order_id' => $orderId]);
             $updated = $update->rowCount() === 1;
+            if ($updated) {
+                $this->pdo->prepare(
+                    'UPDATE orders SET expected_delivery_from = DATE_ADD(CURRENT_DATE(), INTERVAL 3 DAY),
+                            expected_delivery_to = DATE_ADD(CURRENT_DATE(), INTERVAL 5 DAY)
+                     WHERE order_id = :order_id'
+                )->execute(['order_id' => $orderId]);
+                $this->recordStatusHistory($orderId, 'pending', 'confirmed');
+            }
             $this->pdo->commit();
             return $updated;
         } catch (Throwable $exception) {
@@ -1009,9 +1214,19 @@ class OrderModel extends BaseModel
         $itemsByOrder = $vouchersByOrder = [];
         foreach ($items as $item) $itemsByOrder[(int) $item['order_id']][] = $item;
         foreach ($vouchers as $voucher) $vouchersByOrder[(int) $voucher['order_id']][] = $voucher;
+        $histories = $this->pdo->query(
+            'SELECT history_id, order_id, previous_status, status, workflow_type,
+                    workflow_status, note, actor_type, actor_id, created_at
+             FROM order_status_history
+             WHERE order_id IN (' . $idList . ')
+             ORDER BY order_id, created_at ASC, history_id ASC'
+        )->fetchAll();
+        $historiesByOrder = [];
+        foreach ($histories as $history) $historiesByOrder[(int) $history['order_id']][] = $history;
         foreach ($orders as &$order) {
             $id = (int) $order['order_id'];
             $order['items'] = $itemsByOrder[$id] ?? [];
+            $order['status_history'] = $historiesByOrder[$id] ?? [];
             foreach ($order['items'] as &$item) {
                 $item['review'] = $reviewsByOrderProduct[$id . ':' . (int) $item['product_id']] ?? null;
             }
@@ -1027,11 +1242,12 @@ class OrderModel extends BaseModel
         $this->pdo->exec("UPDATE late_delivery_vouchers SET status = 'expired' WHERE status = 'available' AND expires_at < CURRENT_TIMESTAMP");
         $lateItems = $this->pdo->query(
             "SELECT DISTINCT o.order_id, o.user_id, oi.product_id
-             FROM orders o INNER JOIN order_items oi ON oi.order_id = o.order_id
-             WHERE o.status IN ('confirmed', 'shipping', 'completed')
+             FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+             INNER JOIN order_items oi ON oi.order_id = o.order_id
+             WHERE ws.status IN ('confirmed', 'shipping', 'completed')
                AND o.expected_delivery_to IS NOT NULL
-               AND ((o.status = 'completed' AND DATE(o.delivered_at) > o.expected_delivery_to)
-                    OR (o.status <> 'completed' AND CURRENT_DATE() > o.expected_delivery_to))"
+               AND ((ws.status = 'completed' AND DATE(o.delivered_at) > o.expected_delivery_to)
+                    OR (ws.status <> 'completed' AND CURRENT_DATE() > o.expected_delivery_to))"
         )->fetchAll();
         if (!$lateItems) return;
         $insert = $this->pdo->prepare(

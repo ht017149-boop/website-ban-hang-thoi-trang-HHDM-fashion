@@ -117,7 +117,8 @@ class PaymentModel extends BaseModel
             "SELECT op.order_id
              FROM order_payments op
              INNER JOIN orders o ON o.order_id = op.order_id
-             WHERE op.status = 'pending' AND o.status NOT IN ('cancelled')
+             INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+             WHERE op.status = 'pending' AND ws.status <> 'cancelled'
              ORDER BY op.order_id DESC LIMIT " . max(1, min((int) $limit, 100))
         );
         $statement->execute();
@@ -219,7 +220,11 @@ class PaymentModel extends BaseModel
 
     public function getOrderStatusForUser(int $orderId, int $userId): ?string
     {
-        $statement = $this->pdo->prepare('SELECT status FROM orders WHERE order_id = :order_id AND user_id = :user_id LIMIT 1');
+        $statement = $this->pdo->prepare(
+            'SELECT ws.status FROM orders o
+             INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+             WHERE o.order_id = :order_id AND o.user_id = :user_id LIMIT 1'
+        );
         $statement->execute(['order_id' => $orderId, 'user_id' => $userId]);
         $status = $statement->fetchColumn();
         return $status === false ? null : (string) $status;
@@ -240,7 +245,11 @@ class PaymentModel extends BaseModel
     {
         $this->pdo->beginTransaction();
         try {
-            $lock = $this->pdo->prepare('SELECT status, total_amount FROM orders WHERE order_id = :order_id FOR UPDATE');
+            $lock = $this->pdo->prepare(
+                'SELECT ws.status, o.total_amount FROM orders o
+                 INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE o.order_id = :order_id FOR UPDATE'
+            );
             $lock->execute(['order_id' => $orderId]);
             $order = $lock->fetch();
             if (!$order || !in_array($order['status'], ['pending', 'confirmed', 'shipping', 'completed'], true)

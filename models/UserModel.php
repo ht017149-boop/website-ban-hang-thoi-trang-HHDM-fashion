@@ -90,13 +90,13 @@ class UserModel extends BaseModel
                 (SELECT COUNT(*) FROM products) AS total_products,
                 (SELECT COUNT(*) FROM categories) AS total_categories,
                 (SELECT COUNT(*) FROM orders) AS total_orders,
-                (SELECT COUNT(*) FROM orders WHERE status = 'completed') AS completed_orders,
-                (SELECT COALESCE(SUM(total_amount), 0) FROM orders WHERE status = 'completed') AS completed_revenue,
+                (SELECT COUNT(*) FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id WHERE ws.status = 'completed') AS completed_orders,
+                (SELECT COALESCE(SUM(o.total_amount), 0) FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id WHERE ws.status = 'completed') AS completed_revenue,
                 (SELECT COALESCE(SUM(total_amount), 0)
-                 FROM orders
-                 WHERE status = 'completed'
-                   AND YEAR(order_date) = YEAR(CURRENT_DATE())
-                   AND MONTH(order_date) = MONTH(CURRENT_DATE())) AS monthly_revenue",
+                 FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                 WHERE ws.status = 'completed'
+                   AND YEAR(o.order_date) = YEAR(CURRENT_DATE())
+                   AND MONTH(o.order_date) = MONTH(CURRENT_DATE())) AS monthly_revenue",
             )
             ->fetch();
     }
@@ -104,9 +104,10 @@ class UserModel extends BaseModel
     public function getDashboardAnalytics(): array
     {
         $latestOrders = $this->pdo->query(
-            "SELECT o.order_id, o.recipient_name, o.total_amount, o.status, o.order_date,
+            "SELECT o.order_id, o.recipient_name, o.total_amount, ws.status, o.order_date,
                     u.full_name AS customer_name
              FROM orders o
+             INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
              LEFT JOIN users u ON u.user_id = o.user_id
              ORDER BY o.order_date DESC, o.order_id DESC
              LIMIT 6"
@@ -116,7 +117,8 @@ class UserModel extends BaseModel
             "SELECT p.product_id, p.product_name, COALESCE(SUM(oi.quantity), 0) AS units_sold,
                     COALESCE(SUM(oi.subtotal), 0) AS revenue
              FROM order_items oi
-             INNER JOIN orders o ON o.order_id = oi.order_id AND o.status = 'completed'
+             INNER JOIN orders o ON o.order_id = oi.order_id
+             INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id AND ws.status = 'completed'
              INNER JOIN products p ON p.product_id = oi.product_id
              GROUP BY p.product_id, p.product_name
              ORDER BY units_sold DESC, revenue DESC, p.product_name ASC
@@ -125,9 +127,9 @@ class UserModel extends BaseModel
 
         $revenue = [];
         foreach ([
-            'day' => "SELECT DATE(order_date) AS period, SUM(total_amount) AS amount FROM orders WHERE status = 'completed' AND order_date >= CURRENT_DATE - INTERVAL 6 DAY GROUP BY DATE(order_date) ORDER BY period ASC",
-            'month' => "SELECT DATE_FORMAT(order_date, '%Y-%m') AS period, SUM(total_amount) AS amount FROM orders WHERE status = 'completed' AND order_date >= DATE_FORMAT(CURRENT_DATE - INTERVAL 5 MONTH, '%Y-%m-01') GROUP BY DATE_FORMAT(order_date, '%Y-%m') ORDER BY period ASC",
-            'year' => "SELECT YEAR(order_date) AS period, SUM(total_amount) AS amount FROM orders WHERE status = 'completed' AND order_date >= MAKEDATE(YEAR(CURRENT_DATE) - 4, 1) GROUP BY YEAR(order_date) ORDER BY period ASC",
+            'day' => "SELECT DATE(o.order_date) AS period, SUM(o.total_amount) AS amount FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id WHERE ws.status = 'completed' AND o.order_date >= CURRENT_DATE - INTERVAL 6 DAY GROUP BY DATE(o.order_date) ORDER BY period ASC",
+            'month' => "SELECT DATE_FORMAT(o.order_date, '%Y-%m') AS period, SUM(o.total_amount) AS amount FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id WHERE ws.status = 'completed' AND o.order_date >= DATE_FORMAT(CURRENT_DATE - INTERVAL 5 MONTH, '%Y-%m-01') GROUP BY DATE_FORMAT(o.order_date, '%Y-%m') ORDER BY period ASC",
+            'year' => "SELECT YEAR(o.order_date) AS period, SUM(o.total_amount) AS amount FROM orders o INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id WHERE ws.status = 'completed' AND o.order_date >= MAKEDATE(YEAR(CURRENT_DATE) - 4, 1) GROUP BY YEAR(o.order_date) ORDER BY period ASC",
         ] as $range => $sql) {
             $revenue[$range] = $this->pdo->query($sql)->fetchAll();
         }
