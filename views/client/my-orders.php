@@ -27,6 +27,12 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .status{font-size:12px;color:#59654d;background:#f0f4ed;padding:7px 10px;border-radius:20px;white-space:nowrap}
     .status.pending{color:#8c6b2e;background:#fbf4e5}
     .status.cancelled{color:#985050;background:#fbebeb}
+    .summary-order-tags{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}
+    .payment-status-tag,.payment-method-tag{display:inline-block;padding:7px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap}
+    .payment-status-tag.paid,.payment-status-tag.refunded{color:#40866c;background:#edf6f1}
+    .payment-status-tag.pending{color:#a78344;background:#fbf4e8}
+    .payment-status-tag.unpaid{color:#985050;background:#fbebeb}
+    .payment-method-tag{color:#6674a4;background:#eef0fa}
     .summary-product{display:flex;align-items:center;gap:15px;margin-top:16px}
     .summary-image,.summary-placeholder{width:82px;height:82px;flex:0 0 82px;border-radius:8px;object-fit:cover;background:#f1f1ee}
     .summary-product-info{min-width:0;flex:1}
@@ -41,7 +47,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
     .notice,.empty{padding:18px;background:#fff;border-radius:10px;color:#58644b}
     .empty{text-align:center;color:#777}
     .back{color:#58644b;text-decoration:none;font-weight:700}
-    @media(max-width:600px){.wrap{margin:22px auto}.order-summary{padding:15px}.summary-image,.summary-placeholder{width:68px;height:68px;flex-basis:68px}.summary-head{align-items:flex-start}.summary-date{display:block;margin:5px 0 0}.status{font-size:11px;padding:6px 8px}.summary-product{gap:10px}.summary-price{font-size:12px}.summary-total strong{font-size:15px}}
+    @media(max-width:600px){.wrap{margin:22px auto}.order-summary{padding:15px}.summary-image,.summary-placeholder{width:68px;height:68px;flex-basis:68px}.summary-head{align-items:flex-start;flex-wrap:wrap}.summary-order-tags{justify-content:flex-start}.summary-date{display:block;margin:5px 0 0}.status{font-size:11px;padding:6px 8px}.summary-product{gap:10px}.summary-price{font-size:12px}.summary-total strong{font-size:15px}}
   </style>
 </head>
 <body>
@@ -69,21 +75,25 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
           $canRequestReturn = $order['status'] === 'completed'
             && in_array($returnStatus, ['none', 'rejected'], true)
             && ($order['refund_status'] ?? 'none') === 'none';
-          $statusLabel = $returnStatus === 'completed'
-            ? 'Đã hoàn tiền'
-            : ($returnStatus === 'requested'
-              ? 'Đang yêu cầu trả hàng'
-              : ($returnStatus === 'approved'
-                ? 'Đã duyệt trả hàng'
-                : ($returnStatus === 'received'
-                  ? 'Đang hoàn tiền'
-                  : ($statusLabels[$order['status']] ?? $order['status']))));
+          $statusLabel = $order['status'] === 'completed' && $returnStatus === 'completed'
+            ? 'Hoàn đơn'
+            : ($statusLabels[$order['status']] ?? $order['status']);
+          $paymentRefunded = ($order['refund_status'] ?? '') === 'refunded' || ($order['payment_status'] ?? '') === 'refunded';
+          $paymentPaid = ($order['payment_status'] ?? '') === 'paid'
+            || (($order['payment_method'] ?? '') === 'cod' && !empty($order['cod_collected_at']));
+          $paymentStatusLabel = $paymentRefunded ? 'Đã hoàn tiền' : ($paymentPaid ? 'Đã thanh toán' : (($order['payment_method'] ?? '') === 'cod' ? 'Chưa thanh toán' : 'Chờ thanh toán'));
+          $paymentStatusClass = $paymentRefunded ? 'refunded' : ($paymentPaid ? 'paid' : (($order['payment_method'] ?? '') === 'cod' ? 'unpaid' : 'pending'));
+          $paymentMethodLabel = ($order['payment_method'] ?? '') === 'cod' ? 'COD' : 'Chuyển khoản';
         ?>
           <article class="order-card">
             <a class="order-summary" href="index.php?page=my_order_detail&amp;order_id=<?= (int) $order['order_id'] ?>">
               <span class="summary-head">
                 <span><span class="summary-id">Đơn #<?= (int) $order['order_id'] ?></span><span class="summary-date">Đặt ngày <?= $escape(date('d/m/Y H:i', strtotime($order['order_date']))) ?></span></span>
-                <span class="status <?= $escape($order['status']) ?>"><?= $escape($statusLabel) ?></span>
+                <span class="summary-order-tags">
+                  <span class="payment-status-tag <?= $escape($paymentStatusClass) ?>"><?= $escape($paymentStatusLabel) ?></span>
+                  <span class="payment-method-tag"><?= $escape($paymentMethodLabel) ?></span>
+                  <span class="status <?= $escape($order['status']) ?>"><?= $escape($statusLabel) ?></span>
+                </span>
               </span>
               <span class="summary-product">
                 <?php if ($imageUrl !== ''): ?><img class="summary-image" src="<?= $escape($imageUrl) ?>" alt="<?= $escape($firstItem['product_name']) ?>" loading="lazy"><?php else: ?><span class="summary-placeholder" role="img" aria-label="Sản phẩm chưa có ảnh"></span><?php endif; ?>

@@ -49,7 +49,7 @@ $heroSlideCount = count($heroSlides);
   <link rel="stylesheet" href="assets/css/home.css?v=account-settings-drawer">
   <link rel="stylesheet" href="assets/css/home.css?v=20261201-coupons">
 </head>
-<body data-logged-in="<?= !empty($user) ? 'true' : 'false' ?>" data-user-id="<?= (int) ($user['user_id'] ?? 0) ?>" data-user-name="<?= $escape($user['full_name'] ?? '') ?>" data-csrf-token="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
+<body data-logged-in="<?= !empty($user) ? 'true' : 'false' ?>" data-user-id="<?= (int) ($user['user_id'] ?? 0) ?>" data-user-role="<?= $escape($user['role'] ?? '') ?>" data-user-name="<?= $escape($user['full_name'] ?? '') ?>" data-csrf-token="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
   <div class="announcement"><span>GIAO HÀNG MIỄN PHÍ</span> cho đơn hàng từ 799.000₫ <b>✦</b> Ưu đãi thành viên mới đến 15%</div>
   <header class="site-header">
     <div class="header-main">
@@ -61,8 +61,6 @@ $heroSlideCount = count($heroSlides);
           <span class="welcome">Xin chào, <?= $escape($user['full_name'] ?? 'bạn') ?></span>
           <?php if (($user['role'] ?? '') === 'admin'): ?>
             <a href="index.php?page=admin">Quản trị</a>
-            <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
-            <a href="index.php?page=my_orders"><span class="action-icon">▤</span><span>Đơn hàng</span></a>
             <form method="post" action="index.php?page=logout" class="logout-form">
               <input type="hidden" name="csrf_token" value="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
               <button type="submit">Đăng xuất</button>
@@ -107,6 +105,7 @@ $heroSlideCount = count($heroSlides);
   </main>
   <footer class="site-footer" id="footer"><div class="footer-main"><div class="footer-about"><a class="brand footer-brand" href="#home">HHDM<span>FASHION</span></a><p>Thời trang nữ, nam và phụ kiện cho nhịp sống của bạn. Dễ mặc, dễ phối, tự tin theo cách riêng.</p><strong>HỖ TRỢ KHÁCH HÀNG</strong><a href="tel:1900636828">1900 636 828</a><a href="mailto:hello@hhdmfashion.vn">hello@hhdmfashion.vn</a><small>Thứ Hai – Chủ Nhật · 09:00–21:00</small></div><div><h3>VỀ HHDM</h3><a href="#stories">Câu chuyện thương hiệu</a><a href="#collection">Bộ sưu tập</a><a href="#stories">Góc phối đồ</a><a href="#footer">Hệ thống cửa hàng</a><a href="#footer">Cơ hội nghề nghiệp</a></div><div><h3>HỖ TRỢ</h3><a href="#footer">Hướng dẫn chọn size</a><a href="#footer">Hướng dẫn mua hàng</a><a href="#footer">Chính sách vận chuyển</a><a href="#footer">Chính sách đổi trả</a><a href="#footer">Câu hỏi thường gặp</a></div><div><h3>KẾT NỐI VỚI HHDM</h3><p>Theo dõi HHDM để cập nhật sản phẩm và ưu đãi mới.</p><div class="social-links"><a href="#footer" aria-label="Instagram">IG</a><a href="#footer" aria-label="Facebook">FB</a><a href="#footer" aria-label="TikTok">TT</a></div><h3 class="payment-title">THANH TOÁN</h3><div class="payment-methods"><span>COD</span><span>VISA</span><span>ATM</span></div></div></div><div class="company-info"><strong>HHDM FASHION</strong><span>Thời trang nữ, nam và phụ kiện · © 2026 HHDM Fashion</span><span>Thông tin & chính sách bảo mật</span></div></footer>
   <?php include __DIR__ . '/partials/payment-modal.php'; ?>
+  <?php if (($user['role'] ?? '') !== 'admin'): ?>
   <aside class="cart-drawer" id="cart-drawer" aria-hidden="true">
     <div class="cart-head">
       <div>
@@ -125,9 +124,10 @@ $heroSlideCount = count($heroSlides);
       </div>
       <div><span>Tạm tính món đã chọn</span><strong id="cart-subtotal">0₫</strong></div>
       <small>Phí vận chuyển sẽ được tính ở bước tiếp theo.</small>
-      <button class="checkout-button" type="button" disabled>THANH TOÁN MÓN ĐÃ CHỌN</button>
+      <button class="checkout-button" type="button" disabled<?= ($user['role'] ?? '') === 'admin' ? ' title="Tài khoản quản trị viên không được phép đặt hàng"' : '' ?>><?= ($user['role'] ?? '') === 'admin' ? 'QUẢN TRỊ VIÊN KHÔNG ĐƯỢC ĐẶT HÀNG' : 'THANH TOÁN MÓN ĐÃ CHỌN' ?></button>
     </div>
   </aside>
+  <?php endif; ?>
   <?php if ($user && ($user['role'] ?? '') !== 'admin'): ?>
   <aside class="account-drawer" id="account-drawer" aria-hidden="true">
     <div class="cart-head account-drawer-head">

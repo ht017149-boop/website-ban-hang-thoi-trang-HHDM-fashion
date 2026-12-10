@@ -62,14 +62,14 @@ $hasDiscount = $product['old'] !== null;
     @media (max-width: 860px) { .detail-layout { grid-template-columns: 1fr; } }
   </style>
 </head>
-<body data-logged-in="<?= !empty($user) ? 'true' : 'false' ?>" data-user-id="<?= (int) ($user['user_id'] ?? 0) ?>" data-user-name="<?= $escape($user['full_name'] ?? '') ?>" data-csrf-token="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
+<body data-logged-in="<?= !empty($user) ? 'true' : 'false' ?>" data-user-id="<?= (int) ($user['user_id'] ?? 0) ?>" data-user-role="<?= $escape($user['role'] ?? '') ?>" data-user-name="<?= $escape($user['full_name'] ?? '') ?>" data-csrf-token="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
   <div class="announcement"><span>GIAO HÀNG MIỄN PHÍ</span> cho đơn hàng từ 799.000₫ <b>✦</b> Ưu đãi thành viên mới đến 15%</div>
   <header class="site-header">
     <div class="header-main">
       <a class="brand" href="index.php?page=home" aria-label="HHDM Fashion trang chủ">HHDM<span>FASHION</span></a>
       <div class="account-actions">
         <a href="index.php?page=home"><span class="action-icon">←</span><span>Về trang chủ</span></a>
-        <button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button>
+        <?php if (($user['role'] ?? '') !== 'admin'): ?><button class="cart-trigger" id="cart-trigger" type="button" aria-label="Mở giỏ hàng"><span class="action-icon">♧</span><span>Giỏ hàng</span><b id="cart-count">0</b></button><?php endif; ?>
       </div>
     </div>
   </header>
@@ -118,6 +118,7 @@ $hasDiscount = $product['old'] !== null;
     </section>
   </main>
   <?php include __DIR__ . '/partials/payment-modal.php'; ?>
+  <?php if (($user['role'] ?? '') !== 'admin'): ?>
   <aside class="cart-drawer" id="cart-drawer" aria-hidden="true">
     <div class="cart-head">
       <div>
@@ -136,9 +137,10 @@ $hasDiscount = $product['old'] !== null;
       </div>
       <div><span>Tạm tính món đã chọn</span><strong id="cart-subtotal">0₫</strong></div>
       <small>Phí vận chuyển sẽ được tính ở bước tiếp theo.</small>
-      <button class="checkout-button" type="button" disabled>THANH TOÁN MÓN ĐÃ CHỌN</button>
+      <button class="checkout-button" type="button" disabled<?= ($user['role'] ?? '') === 'admin' ? ' title="Tài khoản quản trị viên không được phép đặt hàng"' : '' ?>><?= ($user['role'] ?? '') === 'admin' ? 'QUẢN TRỊ VIÊN KHÔNG ĐƯỢC ĐẶT HÀNG' : 'THANH TOÁN MÓN ĐÃ CHỌN' ?></button>
     </div>
   </aside>
+  <?php endif; ?>
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="assets/js/product-detail.js?v=20261126" defer></script>
