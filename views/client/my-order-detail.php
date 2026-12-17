@@ -243,7 +243,7 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             </div>
           </details>
         <?php endif; ?>
-        <?php if (in_array($order['status'], ['pending', 'confirmed'], true) && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
+        <?php if ($order['status'] === 'pending' && empty($order['shipped_at']) && in_array(($order['cancel_request_status'] ?? 'none'), ['none', 'rejected'], true)): ?>
           <form method="post" action="index.php?page=update_order_details" class="form">
             <strong>Sửa thông tin nhận hàng</strong>
             <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
@@ -259,6 +259,9 @@ $statusLabels = ['pending' => 'Chờ xác nhận', 'confirmed' => 'Xác nhận',
             </label>
             <button class="button" type="submit">Lưu thông tin nhận hàng</button>
           </form>
+        <?php endif; ?>
+        <?php if ($order['status'] === 'confirmed' && empty($order['shipped_at'])): ?>
+          <div class="notice">Đơn hàng đã được admin xác nhận. Thông tin nhận hàng không thể thay đổi nữa.</div>
         <?php endif; ?>
         <?php if (($order['cancel_request_status'] ?? 'none') === 'requested'): ?>
           <div class="notice">Yêu cầu hủy đang chờ cửa hàng xem xét. Lý do: <?= $escape($order['cancel_reason'] ?? '') ?></div>

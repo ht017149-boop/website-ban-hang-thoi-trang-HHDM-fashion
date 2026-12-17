@@ -20,7 +20,7 @@ $hasDiscount = $product['old'] !== null;
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/home.css?v=20261201-coupons">
+  <link rel="stylesheet" href="assets/css/home.css?v=20261217-quantity">
   <style>
     .detail-main { max-width: 1180px; margin: 0 auto; padding: 38px 22px 70px; }
     .breadcrumb { color: #999b95; font-size: 10px; letter-spacing: .07em; margin-bottom: 22px; }
@@ -41,6 +41,12 @@ $hasDiscount = $product['old'] !== null;
     .detail-size:disabled { color: #aaa; background: #f0eee9; border-color: #e6e4de; cursor: not-allowed; }
     .detail-size-status { font-size: 8px; font-weight: 400; white-space: nowrap; }
     .detail-stock-info { margin: 10px 0 0; color: #777a72; font-size: 10px; }
+    .detail-quantity { margin-top: 22px; }
+    .detail-quantity-control { display: inline-flex; align-items: center; border: 1px solid #d8d9d4; }
+    .detail-quantity-control button { width: 38px; height: 38px; border: 0; background: #fff; color: var(--ink); font-size: 16px; cursor: pointer; }
+    .detail-quantity-control button:disabled { color: #bbb; cursor: not-allowed; }
+    .detail-quantity-control input { width: 52px; height: 38px; border: 0; border-left: 1px solid #d8d9d4; border-right: 1px solid #d8d9d4; text-align: center; font: 600 12px 'DM Sans', Arial, sans-serif; appearance: textfield; }
+    .detail-quantity-control input::-webkit-outer-spin-button, .detail-quantity-control input::-webkit-inner-spin-button { appearance: none; margin: 0; }
     .detail-hint { margin-top: 10px; color: var(--red); font-size: 10px; visibility: hidden; }
     .detail-hint.is-visible { visibility: visible; }
     .detail-actions { display: flex; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
@@ -87,6 +93,14 @@ $hasDiscount = $product['old'] !== null;
         <?php if ($product['variants']): ?>
           <div class="detail-sizes" id="detail-sizes"><?php foreach ($product['variants'] as $variant): ?><button class="detail-size" type="button" data-size="<?= $escape($variant['size']) ?>" data-stock="<?= (int) $variant['stock_quantity'] ?>" data-additional-price="<?= $escape(number_format((float) $variant['additional_price'], 2, '.', '')) ?>" <?= (int) $variant['stock_quantity'] < 1 ? 'disabled' : '' ?>><span><?= $escape($variant['size']) ?></span><?php if ((int) $variant['stock_quantity'] < 1): ?><small class="detail-size-status">Hết hàng</small><?php endif; ?></button><?php endforeach; ?></div>
           <p class="detail-stock-info" id="detail-stock-info" aria-live="polite" hidden></p>
+          <div class="detail-quantity" id="detail-quantity">
+            <span class="detail-section-label" style="margin-top:0">SỐ LƯỢNG</span>
+            <div class="detail-quantity-control">
+              <button type="button" id="quantity-decrease" aria-label="Giảm số lượng">−</button>
+              <input type="number" id="detail-quantity-input" min="1" value="1" inputmode="numeric" aria-label="Số lượng" disabled>
+              <button type="button" id="quantity-increase" aria-label="Tăng số lượng" disabled>+</button>
+            </div>
+          </div>
           <p class="detail-hint" id="size-hint">Vui lòng chọn size trước khi thêm vào giỏ hoặc mua hàng.</p>
         <?php else: ?>
           <p class="no-comment">Sản phẩm hiện chưa có kích cỡ khả dụng.</p>
@@ -143,6 +157,6 @@ $hasDiscount = $product['old'] !== null;
   <?php endif; ?>
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="assets/js/product-detail.js?v=20261126" defer></script>
+  <script src="assets/js/product-detail.js?v=20261217-quantity" defer></script>
 </body>
 </html>

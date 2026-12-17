@@ -779,7 +779,7 @@ class OrderModel extends BaseModel
              WHERE order_id = :order_id AND user_id = :user_id AND shipped_at IS NULL
                AND EXISTS (
                  SELECT 1 FROM order_workflow_state ws
-                 WHERE ws.order_id = orders.order_id AND ws.status IN ('pending', 'confirmed')
+                 WHERE ws.order_id = orders.order_id AND ws.status = 'pending'
                    AND ws.cancel_request_status IN ('none', 'rejected')
                )"
         );
@@ -798,7 +798,7 @@ class OrderModel extends BaseModel
              WHERE order_id = :order_id AND user_id = :user_id AND shipped_at IS NULL
                AND EXISTS (
                  SELECT 1 FROM order_workflow_state ws
-                 WHERE ws.order_id = orders.order_id AND ws.status IN ('pending', 'confirmed')
+                 WHERE ws.order_id = orders.order_id AND ws.status = 'pending'
                    AND ws.cancel_request_status IN ('none', 'rejected')
                )"
         );

@@ -38,6 +38,47 @@
     const sizeWrap = document.getElementById("detail-sizes");
     const hint = document.getElementById("size-hint");
     const stockInfo = document.getElementById("detail-stock-info");
+    const quantityInput = document.getElementById("detail-quantity-input");
+    const decreaseQuantity = document.getElementById("quantity-decrease");
+    const increaseQuantity = document.getElementById("quantity-increase");
+    function availableQuantity() {
+        if (!selectedSize) return 0;
+        const code = document.getElementById("add-to-cart").dataset.code;
+        const existing = cart.find((item) => item.key === code + "-" + selectedSize);
+        return Math.max(0, selectedStock - (existing ? Number(existing.quantity) || 0 : 0));
+    }
+    function updateQuantityControls(reset = false) {
+        const available = availableQuantity();
+        if (reset || !quantityInput) {
+            if (quantityInput) quantityInput.value = available > 0 ? "1" : "0";
+        }
+        if (!quantityInput) return;
+        let quantity = Number(quantityInput.value);
+        if (!Number.isFinite(quantity)) quantity = available > 0 ? 1 : 0;
+        quantity = Math.min(available, Math.max(available > 0 ? 1 : 0, Math.floor(quantity)));
+        quantityInput.value = String(quantity);
+        quantityInput.disabled = available < 1;
+        quantityInput.max = String(available);
+        decreaseQuantity.disabled = available < 1 || quantity <= 1;
+        increaseQuantity.disabled = available < 1 || quantity >= available;
+    }
+    decreaseQuantity?.addEventListener("click", () => {
+        const available = availableQuantity();
+        if (available < 1) return;
+        quantityInput.value = String(Math.max(1, (Number(quantityInput.value) || 1) - 1));
+        updateQuantityControls();
+    });
+    increaseQuantity?.addEventListener("click", () => {
+        const available = availableQuantity();
+        if (available < 1) return;
+        quantityInput.value = String(Math.min(available, (Number(quantityInput.value) || 0) + 1));
+        updateQuantityControls();
+    });
+    quantityInput?.addEventListener("change", () => updateQuantityControls());
+    quantityInput?.addEventListener("input", () => {
+        const available = availableQuantity();
+        if (quantityInput.value !== "" && Number(quantityInput.value) > available) updateQuantityControls();
+    });
     function showCart() {
         drawer.classList.add("is-open");
         backdrop.classList.add("is-open");
@@ -84,8 +125,10 @@
         document.querySelector(".checkout-button").disabled = document.body.dataset.userRole === "admin" || selectedCart.length === 0;
         list.innerHTML = cart
             .map(
-                (item) =>
-                    '<article class="cart-item"><label class="cart-select"><input type="checkbox" data-select="' +
+                (item) => {
+                    const option = sizeWrap?.querySelector('.detail-size[data-size="' + CSS.escape(item.size) + '"]');
+                    const stock = Number(item.stock || (option?.dataset.stock ?? 0));
+                    return '<article class="cart-item"><label class="cart-select"><input type="checkbox" data-select="' +
                     item.key +
                     '"' +
                     (item.selected !== false ? " checked" : "") +
@@ -99,15 +142,46 @@
                     item.size +
                     "</small><small>" +
                     money(item.price) +
-                    " × " +
+                    '</small><div class="cart-quantity-control"><button type="button" data-cart-decrease="' +
+                    item.key +
+                    '" aria-label="Giảm số lượng ' +
+                    item.name +
+                    '" ' +
+                    (item.quantity <= 1 ? 'disabled' : "") +
+                    '>−</button><span>' +
                     item.quantity +
-                    '</small></div><button type="button" data-remove="' +
+                    '</span><button type="button" data-cart-increase="' +
+                    item.key +
+                    '" aria-label="Tăng số lượng ' +
+                    item.name +
+                    '" ' +
+                    (item.quantity >= stock ? "disabled" : "") +
+                    '>+</button></div></div><button type="button" data-remove="' +
                     item.key +
                     '" aria-label="Xóa ' +
                     item.name +
-                    '">×</button></article>',
-            )
+                    '">×</button></article>';
+                })
             .join("");
+    }
+    function changeCartQuantity(key, delta) {
+        const item = cart.find((entry) => entry.key === key);
+        if (!item) return;
+        const option = sizeWrap?.querySelector('.detail-size[data-size="' + CSS.escape(item.size) + '"]');
+        const stock = Number(item.stock || (option?.dataset.stock ?? 0));
+        const nextQuantity = Number(item.quantity) + delta;
+        if (nextQuantity < 1) {
+            const index = cart.findIndex((entry) => entry.key === key);
+            if (index > -1) cart.splice(index, 1);
+        } else if (nextQuantity <= stock) {
+            item.quantity = nextQuantity;
+        } else {
+            toast("Chỉ còn " + stock + " sản phẩm.");
+            return;
+        }
+        saveCart();
+        renderCart();
+        updateQuantityControls(true);
     }
     document.getElementById("cart-trigger")?.addEventListener("click", showCart);
     document.getElementById("cart-close")?.addEventListener("click", hideCart);
@@ -150,12 +224,15 @@
         const button = openAfter ? document.getElementById("buy-now") : document.getElementById("add-to-cart");
         const key = button.dataset.code + "-" + selectedSize;
         const existing = cart.find((item) => item.key === key);
-        if (selectedStock < 1 || (existing && existing.quantity >= selectedStock)) {
-            toast("Size " + selectedSize + " chỉ còn " + selectedStock + " sản phẩm.");
+        const requestedQuantity = quantityInput ? Number(quantityInput.value) : 1;
+        const available = availableQuantity();
+        if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > available) {
+            toast("Số lượng có thể chọn còn " + available + " sản phẩm.");
+            updateQuantityControls();
             return;
         }
         if (existing) {
-            existing.quantity++;
+            existing.quantity += requestedQuantity;
         } else {
             cart.push({
                 key,
@@ -165,13 +242,16 @@
                 price: Number(button.dataset.price),
                 size: selectedSize,
                 image: button.dataset.image,
-                quantity: 1,
+                quantity: requestedQuantity,
                 selected: true,
+                stock: selectedStock,
             });
         }
         if (existing) existing.selected = true;
+        if (existing) existing.stock = selectedStock;
         saveCart();
         renderCart();
+        updateQuantityControls(true);
         if (openAfter) {
             showCart();
         } else {
@@ -195,6 +275,7 @@
                     " sản phẩm";
                 stockInfo.hidden = false;
             }
+            updateQuantityControls(true);
             if (hint) hint.classList.remove("is-visible");
             const extra = Number(option.dataset.additionalPrice);
             const price = Number(document.getElementById("add-to-cart").dataset.basePrice) + extra;
@@ -221,6 +302,10 @@
     document.getElementById("add-to-cart").addEventListener("click", () => addToCart(false));
     document.getElementById("buy-now").addEventListener("click", () => addToCart(true));
     document.addEventListener("click", (event) => {
+        const decrease = event.target.closest("[data-cart-decrease]");
+        if (decrease) changeCartQuantity(decrease.dataset.cartDecrease, -1);
+        const increase = event.target.closest("[data-cart-increase]");
+        if (increase) changeCartQuantity(increase.dataset.cartIncrease, 1);
         const remove = event.target.closest("[data-remove]");
         if (remove) {
             const index = cart.findIndex((item) => item.key === remove.dataset.remove);

@@ -47,7 +47,7 @@ $heroSlideCount = count($heroSlides);
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/home.css?v=account-settings-drawer">
-  <link rel="stylesheet" href="assets/css/home.css?v=20261201-coupons">
+  <link rel="stylesheet" href="assets/css/home.css?v=20261217-quantity">
 </head>
 <body data-logged-in="<?= !empty($user) ? 'true' : 'false' ?>" data-user-id="<?= (int) ($user['user_id'] ?? 0) ?>" data-user-role="<?= $escape($user['role'] ?? '') ?>" data-user-name="<?= $escape($user['full_name'] ?? '') ?>" data-csrf-token="<?= $escape($_SESSION['csrf_token'] ?? '') ?>">
   <div class="announcement"><span>GIAO HÀNG MIỄN PHÍ</span> cho đơn hàng từ 799.000₫ <b>✦</b> Ưu đãi thành viên mới đến 15%</div>
@@ -160,6 +160,6 @@ $heroSlideCount = count($heroSlides);
   <?php endif; ?>
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="assets/js/home.js?v=account-settings-drawer" defer></script>
+<script src="assets/js/home.js?v=20261217-quantity" defer></script>
 </body>
 </html>

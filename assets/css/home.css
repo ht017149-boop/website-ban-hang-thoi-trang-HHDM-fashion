@@ -1393,6 +1393,28 @@ button {
     color: var(--red);
     transform: scale(1.15);
 }
+.cart-item div.cart-quantity-control {
+    display: inline-flex;
+    grid-template-columns: none;
+    gap: 0;
+    align-items: center;
+    width: fit-content;
+    border: 1px solid var(--line);
+}
+.cart-quantity-control button {
+    width: 28px;
+    height: 28px;
+    font-size: 14px !important;
+}
+.cart-quantity-control button:disabled {
+    color: #bbb;
+    cursor: not-allowed;
+}
+.cart-quantity-control span {
+    min-width: 30px;
+    text-align: center;
+    font-size: 10px;
+}
 .cart-summary {
     padding-top: 18px;
     border-top: 1px solid var(--line);
