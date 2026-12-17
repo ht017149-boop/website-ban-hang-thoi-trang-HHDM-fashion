@@ -383,7 +383,7 @@ class HomeController
             );
             $_SESSION['client_order_flash'] = $updated
                 ? 'Đã cập nhật thông tin nhận hàng.'
-                : 'Không thể sửa thông tin. Chỉ có thể cập nhật khi đơn đang chờ xác nhận và chưa có yêu cầu hủy.';
+                : 'Không thể sửa thông tin. Chỉ có thể cập nhật khi đơn đang chờ xác nhận và chưa được admin xác nhận hoặc có yêu cầu hủy.';
         } catch (InvalidArgumentException $exception) {
             $_SESSION['client_order_flash'] = $exception->getMessage();
         }

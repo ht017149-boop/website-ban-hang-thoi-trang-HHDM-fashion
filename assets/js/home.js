@@ -121,8 +121,13 @@
         document.querySelector(".checkout-button").disabled = document.body.dataset.userRole === "admin" || selectedCart.length === 0;
         list.innerHTML = cart
             .map(
-                (item) =>
-                    '<article class="cart-item"><label class="cart-select"><input type="checkbox" data-select="' +
+                (item) => {
+                    const card = [...document.querySelectorAll(".product-card")].find((entry) =>
+                        entry.querySelector("[data-add]")?.dataset.code === item.code,
+                    );
+                    const option = card?.querySelector('.size-option[data-size="' + CSS.escape(item.size) + '"]');
+                    const stock = Number(item.stock || (option?.dataset.stock ?? 0));
+                    return '<article class="cart-item"><label class="cart-select"><input type="checkbox" data-select="' +
                     item.key +
                     '"' +
                     (item.selected !== false ? " checked" : "") +
@@ -136,14 +141,26 @@
                     item.size +
                     "</small><small>" +
                     money(item.price) +
-                    " × " +
+                    '</small><div class="cart-quantity-control"><button type="button" data-cart-decrease="' +
+                    item.key +
+                    '" aria-label="Giảm số lượng ' +
+                    item.name +
+                    '" ' +
+                    (item.quantity <= 1 ? "disabled" : "") +
+                    '>−</button><span>' +
                     item.quantity +
-                    '</small></div><button type="button" data-remove="' +
+                    '</span><button type="button" data-cart-increase="' +
+                    item.key +
+                    '" aria-label="Tăng số lượng ' +
+                    item.name +
+                    '" ' +
+                    (item.quantity >= stock ? "disabled" : "") +
+                    '>+</button></div></div><button type="button" data-remove="' +
                     item.key +
                     '" aria-label="Xóa ' +
                     item.name +
-                    '">×</button></article>',
-            )
+                    '">×</button></article>';
+                })
             .join("");
     }
     document.getElementById("cart-trigger")?.addEventListener("click", showCart);
@@ -176,6 +193,34 @@
         toastTimer = setTimeout(() => el.classList.remove("is-visible"), 2400);
     }
     document.addEventListener("click", (event) => {
+        const decrease = event.target.closest("[data-cart-decrease]");
+        if (decrease) {
+            const item = cart.find((entry) => entry.key === decrease.dataset.cartDecrease);
+            if (item) {
+                if (item.quantity <= 1) {
+                    cart.splice(cart.indexOf(item), 1);
+                } else {
+                    item.quantity--;
+                }
+                saveCart();
+                renderCart();
+            }
+        }
+        const increase = event.target.closest("[data-cart-increase]");
+        if (increase) {
+            const item = cart.find((entry) => entry.key === increase.dataset.cartIncrease);
+            if (item) {
+                const card = [...document.querySelectorAll(".product-card")].find((entry) =>
+                    entry.querySelector("[data-add]")?.dataset.code === item.code,
+                );
+                const option = card?.querySelector('.size-option[data-size="' + CSS.escape(item.size) + '"]');
+                const stock = Number(item.stock || (option?.dataset.stock ?? 0));
+                if (item.quantity < stock) item.quantity++;
+                else toast("Chỉ còn " + stock + " sản phẩm.");
+                saveCart();
+                renderCart();
+            }
+        }
         const favorite = event.target.closest(".favorite-button");
         if (favorite) {
             const active = favorite.classList.toggle("is-favorite");
@@ -218,9 +263,11 @@
                     image: button.dataset.image,
                     quantity: 1,
                     selected: true,
+                    stock: Number(selected.dataset.stock),
                 });
             }
             if (existing) existing.selected = true;
+            if (existing) existing.stock = Number(selected.dataset.stock);
             saveCart();
             renderCart();
             toast("Đã thêm " + button.dataset.name + " size " + selected.dataset.size + " vào giỏ hàng.");
