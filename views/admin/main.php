@@ -48,7 +48,12 @@ $adminName = $escape($_SESSION['user']['full_name'] ?? 'Quản trị viên');
       color: #f8f7f2;
       padding: 30px 19px;
       display: flex;
-      flex-direction: column
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      align-self: start;
+      height: 100vh;
+      overflow-y: auto
     }
 
     .brand {
@@ -428,7 +433,10 @@ $adminName = $escape($_SESSION['user']['full_name'] ?? 'Quản trị viên');
 
       .sidebar {
         padding: 15px;
-        display: block
+        display: block;
+        position: static;
+        height: auto;
+        overflow-y: visible
       }
 
       .brand {
