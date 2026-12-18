@@ -304,8 +304,9 @@ class OrderModel extends BaseModel
                     throw new DomainException('Mã giảm giá này đã hết lượt sử dụng.');
                 }
                 $userUsage = $this->pdo->prepare(
-                    "SELECT COUNT(*) FROM orders
-                     WHERE user_id = :user_id AND coupon_id = :coupon_id AND status <> 'cancelled'"
+                    "SELECT COUNT(*) FROM orders o
+                     INNER JOIN order_workflow_state ws ON ws.order_id = o.order_id
+                     WHERE o.user_id = :user_id AND o.coupon_id = :coupon_id AND ws.status <> 'cancelled'"
                 );
                 $userUsage->execute([
                     'user_id' => $userId,
