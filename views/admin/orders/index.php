@@ -17,7 +17,6 @@ $returnStatusLabels = ['requested' => 'Chờ duyệt trả hàng', 'approved' =>
 ?>
 <style>
 .orders-intro{margin:-10px 0 20px;color:#73776f;font-size:12px}
-.order-tools{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
 .order-detail-overlay[hidden]{display:none}
 .order-detail-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:#20231f66}
 .order-detail-dialog{width:min(630px,100%);max-height:90vh;overflow-y:auto;border-radius:8px;background:#fff;padding:22px 18px;color:#2d3445;box-shadow:0 18px 55px #15151530}
@@ -90,7 +89,6 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
 .orders-pagination .current{border-color:#eadfd5;background:#fbf6f1;color:#9d7151}
 .orders-page-list{display:flex;gap:6px}
 .order-row[hidden]{display:none}
-.order-tools .button{height:40px;display:inline-flex;align-items:center;text-decoration:none}
 .order-detail-actions{display:flex;justify-content:flex-end;padding-top:16px}
 .order-detail-actions .button{border:1px solid #e5e5e8;border-radius:5px;background:#fff;padding:9px 12px;color:#62626a;font:11px 'DM Sans',Arial,sans-serif;cursor:pointer}
 @media(max-width:700px){.order-fields{grid-template-columns:1fr}.orders-toolbar,.orders-footer{align-items:flex-start;flex-direction:column}.orders-heading{padding:18px}.orders-tabs{gap:18px;padding:0 18px}.orders-toolbar,.orders-footer{padding:13px 18px}}
@@ -98,7 +96,6 @@ table.orders-table tbody tr:last-child td{border-bottom:0}
 <span class="eyebrow">VẬN HÀNH CỬA HÀNG</span>
 <h1 class="page-title"><?= $showArchivedOrders ? 'Đơn hàng đã lưu trữ' : 'Đơn hàng' ?></h1>
 <p class="orders-intro">Theo dõi trạng thái đơn hàng và giao dịch của khách hàng.</p>
-<div class="order-tools"><a class="button" href="index.php?page=admin-orders">ĐƠN ĐANG HIỂN THỊ</a><a class="button" href="index.php?page=admin-orders&amp;archived=1">ĐƠN ĐÃ LƯU TRỮ</a></div>
 <?php if (!$orders): ?><section class="panel"><div class="empty"><?= $showArchivedOrders ? 'Chưa có đơn nào được lưu trữ.' : 'Chưa có đơn hàng.' ?></div></section><?php endif; ?>
 <?php if ($orders): ?>
 <section class="orders-panel">

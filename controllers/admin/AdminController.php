@@ -104,9 +104,45 @@ class AdminController
             return;
         }
 
-        $stats = $this->users->getDashboardStats();
+        $availableYears = $this->users->getDashboardYears();
+        $filterYear = null;
+        $filterMonth = null;
+        $filterError = null;
+        $yearInput = $_GET['year'] ?? '';
+        $monthInput = $_GET['month'] ?? '';
+
+        if ($yearInput !== '') {
+            if (!is_string($yearInput) || !ctype_digit($yearInput) || !in_array((int) $yearInput, $availableYears, true)) {
+                $filterError = 'Năm tìm kiếm không hợp lệ.';
+            } else {
+                $filterYear = (int) $yearInput;
+            }
+        }
+        if ($monthInput !== '') {
+            if (!is_string($monthInput) || !ctype_digit($monthInput) || (int) $monthInput < 1 || (int) $monthInput > 12) {
+                $filterError = 'Tháng tìm kiếm không hợp lệ.';
+            } else {
+                $filterMonth = (int) $monthInput;
+            }
+        }
+        if ($filterError !== null) {
+            $filterYear = null;
+            $filterMonth = null;
+        }
+
+        $selectedPeriod = 'Tất cả thời gian';
+        if ($filterYear !== null && $filterMonth !== null) {
+            $selectedPeriod = 'Tháng ' . $filterMonth . '/' . $filterYear;
+        } elseif ($filterYear !== null) {
+            $selectedPeriod = 'Năm ' . $filterYear;
+        } elseif ($filterMonth !== null) {
+            $selectedPeriod = 'Tháng ' . $filterMonth . ' (mọi năm)';
+        }
+        $hasDashboardFilter = $filterYear !== null || $filterMonth !== null;
+
+        $stats = $this->users->getDashboardStats($filterYear, $filterMonth);
         $latestAccounts = $this->users->getLatestAccounts();
-        $dashboard = $this->users->getDashboardAnalytics();
+        $dashboard = $this->users->getDashboardAnalytics($filterYear, $filterMonth);
         $currentPage = 'dashboard';
         $flash = $this->takeFlash();
         $contentView = PATH_VIEW_ADMIN . 'dashboard.php';
