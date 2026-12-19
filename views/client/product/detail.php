@@ -131,7 +131,7 @@ $hasDiscount = $product['old'] !== null;
       <?php endif; ?>
     </section>
   </main>
-  <?php include __DIR__ . '/partials/payment-modal.php'; ?>
+  <?php include dirname(__DIR__) . '/partials/payment-modal.php'; ?>
   <?php if (($user['role'] ?? '') !== 'admin'): ?>
   <aside class="cart-drawer" id="cart-drawer" aria-hidden="true">
     <div class="cart-head">

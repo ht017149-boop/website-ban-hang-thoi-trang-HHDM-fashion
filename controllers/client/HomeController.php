@@ -176,7 +176,7 @@ class HomeController
             exit;
         }
         $orderIdForView = $orderId;
-        require PATH_VIEW_CLIENT . 'payment-wait.php';
+        require PATH_VIEW_CLIENT . 'payment/wait.php';
     }
 
     public function paymentStatus(): void
@@ -203,7 +203,7 @@ class HomeController
             exit;
         }
         $orderIdForView = $orderId;
-        require PATH_VIEW_CLIENT . 'payment-success.php';
+        require PATH_VIEW_CLIENT . 'payment/success.php';
     }
 
     public function myOrders(): void
@@ -221,7 +221,7 @@ class HomeController
         $flash = $_SESSION['client_order_flash'] ?? null;
         unset($_SESSION['client_order_flash']);
         $escape = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-        require PATH_VIEW_CLIENT . 'my-orders.php';
+        require PATH_VIEW_CLIENT . 'orders/index.php';
     }
 
     public function myOrderDetail(): void
@@ -244,7 +244,7 @@ class HomeController
         $flash = $_SESSION['client_order_flash'] ?? null;
         unset($_SESSION['client_order_flash']);
         $escape = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-        require PATH_VIEW_CLIENT . 'my-order-detail.php';
+        require PATH_VIEW_CLIENT . 'orders/detail.php';
     }
 
     public function requestOrderCancellation(): void
@@ -486,7 +486,7 @@ class HomeController
     {
         if (empty($_SESSION['csrf_token'])) $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         $homepageData = (new ProductModel())->getHomepageData();
-        require PATH_VIEW_CLIENT . "home.php";
+        require PATH_VIEW_CLIENT . "home/index.php";
     }
 
     public function detail(): void
@@ -500,6 +500,6 @@ class HomeController
             exit();
         }
         $comments = $model->getProductComments($productId);
-        require PATH_VIEW_CLIENT . "product_detail.php";
+        require PATH_VIEW_CLIENT . "product/detail.php";
     }
 }

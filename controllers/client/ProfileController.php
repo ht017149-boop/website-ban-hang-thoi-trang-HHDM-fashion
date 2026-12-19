@@ -26,7 +26,7 @@ class ProfileController
         }
 
         $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, "UTF-8");
-        require PATH_VIEW_CLIENT . "profile.php";
+        require PATH_VIEW_CLIENT . "profile/index.php";
     }
 
     public function updateProfile(): void
@@ -114,7 +114,7 @@ class ProfileController
         }
 
         $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, "UTF-8");
-        require PATH_VIEW_CLIENT . "updateprofile.php";
+        require PATH_VIEW_CLIENT . "profile/update.php";
     }
 
     public function changePassword(): void
@@ -176,6 +176,6 @@ class ProfileController
         }
 
         $e = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, "UTF-8");
-        require PATH_VIEW_CLIENT . "rpassword.php";
+        require PATH_VIEW_CLIENT . "profile/password.php";
     }
 }
